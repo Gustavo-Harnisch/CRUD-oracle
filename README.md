@@ -33,7 +33,7 @@ Proyecto práctico que implementa un CRUD con **React (Vite)** en el frontend y 
 
 ### Base de Datos
 - Oracle XE (o Standard/Enterprise)
-- Cliente Oracle: Instant Client (requerido por `node-oracledb`)
+- `node-oracledb` 6 funciona por defecto en modo Thin; Instant Client solo se necesita si habilitas el modo Thick.
 - `COD_USUARIO` usa RUT chileno sin dígito verificador ni puntos (ej. 12.345.678-0 -> 12345678), sin secuencia/trigger de autoincremento.
 
 ---
@@ -70,13 +70,14 @@ Proyecto práctico que implementa un CRUD con **React (Vite)** en el frontend y 
 
 ## ⚙️ Inicio rápido
 ```bash
-# 1) Base de datos (si no existe el contenedor)
-docker run -d --name oracle-xe -p 1521:1521 -p 5500:5500 -e ORACLE_PASSWORD=oracle gvenzl/oracle-xe
+# 1) Base de datos (solo la primera vez). Crea también el usuario UCM.
+docker run -d --name oracle-xe -p 1521:1521 -e ORACLE_PASSWORD=oracle -e APP_USER=UCM -e APP_USER_PASSWORD=ucm gvenzl/oracle-xe:21-slim
 
-# 2) Levanta el contenedor
-docker start oracle-xe
+# 2) En ejecuciones posteriores, levanta el contenedor existente; luego espera a que esté listo
+docker start oracle-xe  # omite esta línea la primera vez
+docker logs -f oracle-xe  # continúa cuando aparezca DATABASE IS READY TO USE!
 
-# 3) Carga el esquema (primera vez)
+# 3) Carga el esquema (solo la primera vez)
 cat db/Base_de_datos.sql | docker exec -i oracle-xe sqlplus UCM/ucm@//localhost:1521/xepdb1
 
 # 4) Backend
