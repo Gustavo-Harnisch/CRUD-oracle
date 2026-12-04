@@ -57,6 +57,8 @@ const CustomerBookings = () => {
   const [savingService, setSavingService] = useState(false);
   const [cancelingReservation, setCancelingReservation] = useState(false);
   const [requestingCheckout, setRequestingCheckout] = useState(false);
+  const [successMessage, setSuccessMessage] = useState("");
+  const [confirmServiceId, setConfirmServiceId] = useState(null);
 
   const normalizeEventType = (tipo = "") => String(tipo).trim().toLowerCase();
   const compactEventType = (tipo = "") => normalizeEventType(tipo).replace(/[\s_-]+/g, "");
@@ -105,16 +107,14 @@ const CustomerBookings = () => {
             const hasCheckout = events.some((e) => isCheckoutEvent(e.tipo));
             const hasCheckoutRequest = events.some((e) => isCheckoutRequestEvent(e.tipo));
             const startDate = parseDate(b.fechaInicio);
-            const endDate = parseDate(b.fechaFin);
             const base = String(b.estado || "").toUpperCase();
             let derivedStatus = base || "CREADA";
             if (base.includes("CANCEL")) derivedStatus = "CANCELADA";
-            else if (hasCheckout) derivedStatus = "FINALIZADA";
+            else if (hasCheckout || base === "FINALIZADA") derivedStatus = "FINALIZADA";
             else if (hasCheckoutRequest || base.includes("CHECKOUT")) derivedStatus = "CHECKOUT_SOLICITADO";
-            else if (hasCheckin) derivedStatus = "EN PROCESO";
-            else if (startDate && startDate <= todayEnd) {
-              derivedStatus = hasCheckin ? "EN PROCESO" : "ATRASADO";
-            }
+            else if (hasCheckin || base === "EN PROCESO" || base === "EN_PROCESO") derivedStatus = "EN PROCESO";
+            else if (base === "CONFIRMADA") derivedStatus = "CONFIRMADA";
+            else if (startDate && startDate < todayStart) derivedStatus = "ATRASADO";
             else derivedStatus = "CREADA";
 
             return {
@@ -203,7 +203,7 @@ const CustomerBookings = () => {
     ? bookings.find((b) => b.id === selectedBookingId)
     : null;
 
-  const canCancelBooking = !!selectedBooking && ["CREADA", "ATRASADO"].includes((selectedBooking.status || "").toUpperCase());
+  const canCancelBooking = !!selectedBooking && ["CREADA", "ATRASADO", "CONFIRMADA"].includes((selectedBooking.status || "").toUpperCase());
 
   const [selectedEvents, setSelectedEvents] = useState([]);
   const hasCheckoutRequest =
@@ -239,11 +239,11 @@ const CustomerBookings = () => {
           const base = String(b.estado || "").toUpperCase();
           let derivedStatus = base || "CREADA";
           if (base.includes("CANCEL")) derivedStatus = "CANCELADA";
-          else if (hasCheckout) derivedStatus = "FINALIZADA";
+          else if (hasCheckout || base === "FINALIZADA") derivedStatus = "FINALIZADA";
           else if (hasCheckoutRequest || base.includes("CHECKOUT")) derivedStatus = "CHECKOUT_SOLICITADO";
-          else if (hasCheckin) derivedStatus = "EN PROCESO";
+          else if (hasCheckin || base === "EN PROCESO" || base === "EN_PROCESO") derivedStatus = "EN PROCESO";
+          else if (base === "CONFIRMADA") derivedStatus = "CONFIRMADA";
           else if (startDate && startDate < todayStart) derivedStatus = "ATRASADO";
-          else if (startDate && startDate <= todayEnd) derivedStatus = "EN PROCESO";
           else derivedStatus = "CREADA";
 
           return {
@@ -354,12 +354,14 @@ const CustomerBookings = () => {
 
   const handleCancelService = async (itemId) => {
     if (!selectedBooking) return;
-    if (!window.confirm("¿Cancelar este servicio de la reserva?")) return;
     setError("");
+    setSuccessMessage("");
     try {
       await cancelReservationService(selectedBooking.id, itemId);
+      setConfirmServiceId(null);
       await reloadReservationServices(selectedBooking.id);
       await refreshBookingData();
+      setSuccessMessage("Servicio cancelado correctamente.");
     } catch (err) {
       console.error(err);
       const message = err?.response?.data?.message || "No se pudo cancelar el servicio.";
@@ -370,17 +372,18 @@ const CustomerBookings = () => {
   const handleCancelReservation = async () => {
     if (!selectedBooking) return;
     const normalizedStatus = (selectedBooking.status || "").toUpperCase();
-    if (!["CREADA", "ATRASADO"].includes(normalizedStatus)) {
-      setError("Solo puedes cancelar reservas en estado CREADA o ATRASADO.");
+    if (!["CREADA", "ATRASADO", "CONFIRMADA"].includes(normalizedStatus)) {
+      setError("Solo puedes cancelar reservas en estado CREADA, CONFIRMADA o ATRASADO.");
       return;
     }
-    if (!window.confirm("¿Cancelar esta reserva?")) return;
     setCancelingReservation(true);
     setError("");
+    setSuccessMessage("");
     try {
       await cancelReservation(selectedBooking.id);
       await reloadReservationServices(selectedBooking.id);
       await refreshBookingData();
+      setSuccessMessage(`Reserva #${selectedBooking.id} cancelada correctamente.`);
     } catch (err) {
       console.error(err);
       const message = err?.response?.data?.message || "No se pudo cancelar la reserva.";
@@ -396,13 +399,14 @@ const CustomerBookings = () => {
       setError("Solo puedes solicitar check-out cuando la reserva está en proceso y sin check-out registrado.");
       return;
     }
-    if (!window.confirm("¿Solicitar check-out?")) return;
     setRequestingCheckout(true);
     setError("");
+    setSuccessMessage("");
     try {
       await requestCheckout(selectedBooking.id);
       await reloadReservationServices(selectedBooking.id);
       await refreshBookingData();
+      setSuccessMessage(`Solicitud de check-out enviada para la reserva #${selectedBooking.id}.`);
     } catch (err) {
       console.error(err);
       const message = err?.response?.data?.message || "No se pudo solicitar el check-out.";
@@ -428,6 +432,7 @@ const CustomerBookings = () => {
       </div>
 
       {error && <div className="alert alert-danger">{error}</div>}
+      {successMessage && <div className="alert alert-success">{successMessage}</div>}
       {loading ? (
         <p className="text-muted">Cargando reservas...</p>
       ) : (
@@ -670,15 +675,33 @@ const CustomerBookings = () => {
                                   </span>
                                 </td>
                                 <td className="text-end">
-                                  {item.estado !== "cancelado" && (
-                                    <button
-                                      type="button"
-                                      className="btn btn-outline-danger btn-sm"
-                                      onClick={() => handleCancelService(item.id)}
-                                    >
-                                      Cancelar
-                                    </button>
-                                  )}
+                                  {item.estado !== "cancelado" &&
+                                    (confirmServiceId === item.id ? (
+                                      <div className="d-inline-flex gap-1">
+                                        <button
+                                          type="button"
+                                          className="btn btn-danger btn-sm"
+                                          onClick={() => handleCancelService(item.id)}
+                                        >
+                                          Confirmar
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="btn btn-outline-secondary btn-sm"
+                                          onClick={() => setConfirmServiceId(null)}
+                                        >
+                                          No
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        className="btn btn-outline-danger btn-sm"
+                                        onClick={() => setConfirmServiceId(item.id)}
+                                      >
+                                        Cancelar
+                                      </button>
+                                    ))}
                                 </td>
                               </tr>
                             ))}

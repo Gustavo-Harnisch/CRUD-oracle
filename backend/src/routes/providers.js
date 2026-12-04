@@ -47,8 +47,9 @@ router.post(
     const user = await withConnection((conn) => requireUserFromToken(conn, token, false));
     if (!hasRole(user, ['ADMIN'])) throw new AppError('No autorizado', 403);
 
-    const { nombre = '', direccion = '', telefono = null, regionId = null, cityId = null } = req.body || {};
+    const { nombre = '', direccion = '', telefono = null, regionId = null, cityId = null, correo = null, contacto = null } = req.body || {};
     if (!nombre.trim()) throw new AppError('Nombre requerido', 400);
+    const contactEmail = String(correo ?? contacto ?? '').trim() || null;
 
     const provider = await withConnection(async (conn) => {
       const result = await conn.execute(
@@ -64,6 +65,17 @@ router.post(
         { autoCommit: true }
       );
       const newId = firstOutValue(result.outBinds.id);
+      if (newId && contactEmail !== null) {
+        try {
+          await conn.execute(
+            `UPDATE JRGY_PROVEEDOR SET CORREO = :correo WHERE COD_PROVEEDOR = :id`,
+            { id: newId, correo: contactEmail },
+            { autoCommit: true }
+          );
+        } catch (_err) {
+          // Columna CORREO opcional en esquemas Oracle base
+        }
+      }
       const resList = await conn.execute(
         `BEGIN JRGY_PRO_PROVEEDOR_LISTAR(:cur); END;`,
         { cur: { dir: oracledb.BIND_OUT, type: oracledb.CURSOR } }
@@ -87,8 +99,10 @@ router.put(
 
     const id = Number(req.params.id);
     if (!id) throw new AppError('ID inválido', 400);
-    const { nombre = '', direccion = '', telefono = null, regionId = null, cityId = null } = req.body || {};
+    const { nombre = '', direccion = '', telefono = null, regionId = null, cityId = null, correo = undefined, contacto = undefined } = req.body || {};
     if (!nombre.trim()) throw new AppError('Nombre requerido', 400);
+    const hasContactUpdate = correo !== undefined || contacto !== undefined;
+    const contactEmail = hasContactUpdate ? String(correo ?? contacto ?? '').trim() || null : undefined;
 
     await withConnection(async (conn) => {
       try {
@@ -104,6 +118,17 @@ router.put(
           },
           { autoCommit: true }
         );
+        if (hasContactUpdate) {
+          try {
+            await conn.execute(
+              `UPDATE JRGY_PROVEEDOR SET CORREO = :correo WHERE COD_PROVEEDOR = :id`,
+              { id, correo: contactEmail },
+              { autoCommit: true }
+            );
+          } catch (_err) {
+            // Columna CORREO opcional en esquemas Oracle base
+          }
+        }
       } catch (err) {
         if (err.errorNum === 20026) throw new AppError('Proveedor no encontrado', 404);
         throw err;

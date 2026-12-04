@@ -32,6 +32,7 @@ const CustomerBookingEvents = () => {
   const [loading, setLoading] = useState(true);
   const [loadingServices, setLoadingServices] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [confirmCancelId, setConfirmCancelId] = useState(null);
 
   useEffect(() => {
     const load = async () => {
@@ -141,10 +142,10 @@ const CustomerBookingEvents = () => {
 
   const handleCancelService = async (itemId) => {
     if (!selectedId) return;
-    if (!window.confirm("¿Cancelar este servicio de la reserva?")) return;
     setError("");
     try {
       await cancelReservationService(selectedId, itemId);
+      setConfirmCancelId(null);
       const updated = await fetchReservationServices(selectedId);
       setReservationServices(updated);
     } catch (err) {
@@ -305,13 +306,32 @@ const CustomerBookingEvents = () => {
                           <span className="badge bg-light text-secondary border">
                             $ {Number(item.precio || 0).toLocaleString()}
                           </span>
-                          <button
-                            type="button"
-                            className="btn btn-outline-danger btn-sm"
-                            onClick={() => handleCancelService(item.id)}
-                          >
-                            Cancelar
-                          </button>
+                          {confirmCancelId === item.id ? (
+                            <div className="d-flex gap-1">
+                              <button
+                                type="button"
+                                className="btn btn-danger btn-sm"
+                                onClick={() => handleCancelService(item.id)}
+                              >
+                                Confirmar
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-outline-secondary btn-sm"
+                                onClick={() => setConfirmCancelId(null)}
+                              >
+                                No
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn btn-outline-danger btn-sm"
+                              onClick={() => setConfirmCancelId(item.id)}
+                            >
+                              Cancelar
+                            </button>
+                          )}
                         </div>
                       </li>
                     ))}

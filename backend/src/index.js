@@ -1,3 +1,5 @@
+const path = require('path');
+const fs = require('fs');
 const express = require('express');
 const cors = require('cors');
 const config = require('./config');
@@ -55,13 +57,23 @@ async function bootstrap() {
   });
 
   app.use('/api', routes);
+
+  const distPath = path.resolve(__dirname, '../../frontend/dist');
+  if (fs.existsSync(distPath)) {
+    app.use(express.static(distPath));
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api')) return next();
+      return res.sendFile(path.join(distPath, 'index.html'));
+    });
+  }
+
   app.use((req, res) => {
     res.status(404).json({ message: 'Ruta no encontrada' });
   });
   app.use(errorMiddleware);
 
-  const server = app.listen(config.port, () => {
-    console.log(`API Node escuchando en http://localhost:${config.port}/api`);
+  const server = app.listen(config.port, '0.0.0.0', () => {
+    console.log(`API Node y SPA escuchando en http://0.0.0.0:${config.port}`);
   });
 
   const shutdown = async () => {

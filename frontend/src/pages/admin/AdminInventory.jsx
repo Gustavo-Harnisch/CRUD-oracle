@@ -37,6 +37,9 @@ const AdminInventory = () => {
   const [categories, setCategories] = useState([]);
   const [categoriesLoading, setCategoriesLoading] = useState(true);
   const [categoriesError, setCategoriesError] = useState("");
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const deriveCategories = (list = []) => {
     const seen = new Set();
     return list
@@ -131,9 +134,12 @@ const AdminInventory = () => {
   };
 
   const handleAddCategory = () => {
-    const name = window.prompt("Nombre de la categoría (se guarda en MAYÚSCULAS):");
-    if (name === null) return;
-    const normalized = (name || "").trim().toUpperCase();
+    setNewCategoryName("");
+    setAddingCategory(true);
+  };
+
+  const handleConfirmAddCategory = () => {
+    const normalized = (newCategoryName || "").trim().toUpperCase();
     if (!normalized) return;
     setCategories((prev) => {
       const next = Array.isArray(prev) ? [...prev] : [];
@@ -141,6 +147,8 @@ const AdminInventory = () => {
       return next;
     });
     setForm((p) => ({ ...p, tipo: normalized }));
+    setNewCategoryName("");
+    setAddingCategory(false);
   };
 
   const handleCategoryChange = (value) => {
@@ -184,10 +192,10 @@ const AdminInventory = () => {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm("¿Eliminar este producto?")) return;
     setError("");
     try {
       await deleteProduct(id);
+      setConfirmDeleteId(null);
       await load();
     } catch (err) {
       const status = err?.response?.status;
@@ -210,6 +218,8 @@ const AdminInventory = () => {
         </div>
         <span className={`badge ${getStatusClasses(PAGE_STATUS.LIVE)}`}>{PAGE_STATUS.LIVE}</span>
       </div>
+
+      {error && <div className="alert alert-danger">{error}</div>}
 
       <div className="row g-3 g-xl-4 align-items-start">
         <div className="col-lg-5 col-xl-4">
@@ -257,6 +267,34 @@ const AdminInventory = () => {
                       Agregar
                     </button>
                   </div>
+                  {addingCategory && (
+                    <div className="input-group input-group-sm mt-2">
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="Nueva categoría (MAYÚSCULAS)"
+                        value={newCategoryName}
+                        onChange={(e) => setNewCategoryName(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={handleConfirmAddCategory}
+                      >
+                        Guardar
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline-secondary"
+                        onClick={() => {
+                          setAddingCategory(false);
+                          setNewCategoryName("");
+                        }}
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  )}
                   <div className="d-flex flex-wrap justify-content-between align-items-center mt-1">
                     <div className="form-text mb-0">
                       {categoriesLoading && <span className="text-muted">Cargando categorías...</span>}
@@ -489,14 +527,33 @@ const AdminInventory = () => {
                             </span>
                           </td>
                           <td className="text-end py-3">
-                            <div className="btn-group btn-group-sm">
-                              <button className="btn btn-outline-primary" type="button" onClick={() => handleEdit(p)}>
-                                Editar
-                              </button>
-                              <button className="btn btn-outline-danger" type="button" onClick={() => handleDelete(p.id)}>
-                                Eliminar
-                              </button>
-                            </div>
+                            {confirmDeleteId === p.id ? (
+                              <div className="btn-group btn-group-sm">
+                                <button className="btn btn-danger" type="button" onClick={() => handleDelete(p.id)}>
+                                  Confirmar
+                                </button>
+                                <button
+                                  className="btn btn-outline-secondary"
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(null)}
+                                >
+                                  No
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="btn-group btn-group-sm">
+                                <button className="btn btn-outline-primary" type="button" onClick={() => handleEdit(p)}>
+                                  Editar
+                                </button>
+                                <button
+                                  className="btn btn-outline-danger"
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(p.id)}
+                                >
+                                  Eliminar
+                                </button>
+                              </div>
+                            )}
                           </td>
                         </tr>
                       );

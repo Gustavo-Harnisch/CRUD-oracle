@@ -36,6 +36,9 @@ const AdminServices = () => {
   const [categories, setCategories] = useState([]);
   const [categoriesLoading, setCategoriesLoading] = useState(true);
   const [categoriesError, setCategoriesError] = useState("");
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [filters, setFilters] = useState({
     search: "",
     tipo: "",
@@ -105,9 +108,12 @@ const AdminServices = () => {
   };
 
   const handleAddCategory = () => {
-    const name = window.prompt("Nombre de la categoría (se guarda en MAYÚSCULAS):");
-    if (name === null) return;
-    const trimmed = (name || "").trim().toUpperCase();
+    setNewCategoryName("");
+    setAddingCategory(true);
+  };
+
+  const handleConfirmAddCategory = () => {
+    const trimmed = (newCategoryName || "").trim().toUpperCase();
     if (!trimmed) return;
     setCategories((prev) => {
       const next = Array.isArray(prev) ? [...prev] : [];
@@ -115,6 +121,8 @@ const AdminServices = () => {
       return next;
     });
     setForm((p) => ({ ...p, tipo: trimmed }));
+    setNewCategoryName("");
+    setAddingCategory(false);
   };
 
   const handleCategoryChange = (value) => {
@@ -234,10 +242,10 @@ const AdminServices = () => {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm("¿Eliminar este servicio? (solo si no tiene reservas asociadas)")) return;
     setError("");
     try {
       await deleteService(id);
+      setConfirmDeleteId(null);
       await load();
     } catch (err) {
       console.error(err);
@@ -389,6 +397,34 @@ const AdminServices = () => {
                       Agregar
                     </button>
                   </div>
+                  {addingCategory && (
+                    <div className="input-group input-group-sm mt-2">
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="Nueva categoría (MAYÚSCULAS)"
+                        value={newCategoryName}
+                        onChange={(e) => setNewCategoryName(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={handleConfirmAddCategory}
+                      >
+                        Guardar
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline-secondary"
+                        onClick={() => {
+                          setAddingCategory(false);
+                          setNewCategoryName("");
+                        }}
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  )}
                   <div className="d-flex flex-wrap justify-content-between align-items-center mt-1">
                     <div className="form-text mb-0">
                       {categoriesLoading && <span className="text-muted">Cargando categorías...</span>}
@@ -653,29 +689,52 @@ const AdminServices = () => {
                             )}
                           </td>
                           <td className="text-end py-3">
-                            <div className="btn-group btn-group-sm">
-                              <button
-                                className="btn btn-outline-primary"
-                                onClick={() => handleEdit(svc)}
-                                disabled={!canManage}
-                              >
-                                Editar
-                              </button>
-                              <button
-                                className="btn btn-outline-secondary"
-                                onClick={() => handleToggleEstado(svc)}
-                                disabled={!canManage}
-                              >
-                                {(svc.estado || "").toLowerCase() === "activo" ? "Inactivar" : "Activar"}
-                              </button>
-                              <button
-                                className="btn btn-outline-danger"
-                                onClick={() => handleDelete(svc.id)}
-                                disabled={!canManage}
-                              >
-                                Eliminar
-                              </button>
-                            </div>
+                            {confirmDeleteId === svc.id ? (
+                              <div className="btn-group btn-group-sm">
+                                <button
+                                  type="button"
+                                  className="btn btn-danger"
+                                  onClick={() => handleDelete(svc.id)}
+                                  disabled={!canManage}
+                                >
+                                  Confirmar
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-outline-secondary"
+                                  onClick={() => setConfirmDeleteId(null)}
+                                >
+                                  No
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="btn-group btn-group-sm">
+                                <button
+                                  type="button"
+                                  className="btn btn-outline-primary"
+                                  onClick={() => handleEdit(svc)}
+                                  disabled={!canManage}
+                                >
+                                  Editar
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-outline-secondary"
+                                  onClick={() => handleToggleEstado(svc)}
+                                  disabled={!canManage}
+                                >
+                                  {(svc.estado || "").toLowerCase() === "activo" ? "Inactivar" : "Activar"}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-outline-danger"
+                                  onClick={() => setConfirmDeleteId(svc.id)}
+                                  disabled={!canManage}
+                                >
+                                  Eliminar
+                                </button>
+                              </div>
+                            )}
                           </td>
                         </tr>
                       ))}

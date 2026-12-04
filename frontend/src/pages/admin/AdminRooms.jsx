@@ -44,6 +44,9 @@ const AdminRooms = () => {
     minCap: "",
   });
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [addingType, setAddingType] = useState(false);
+  const [newTypeName, setNewTypeName] = useState("");
 
   const deriveTypesFromRooms = (list = []) => {
     const seen = new Set();
@@ -139,11 +142,11 @@ const AdminRooms = () => {
 
   const handleForceClear = async () => {
     if (!editingId) return;
-    if (!window.confirm("¿Despejar cuarto? Esto libera la habitación y elimina el ocupante.")) return;
     setError("");
     setSaving(true);
     try {
       await clearRoom(editingId);
+      setConfirmClear(false);
       await load();
       resetForm();
     } catch (err) {
@@ -164,6 +167,7 @@ const AdminRooms = () => {
 
   const handleEdit = (room) => {
     setEditingId(room.id);
+    setConfirmClear(false);
     setForm({
       numero: room.numero,
       tipo: (room.tipo || "").toUpperCase(),
@@ -206,12 +210,16 @@ const AdminRooms = () => {
     }
   };
 
-  const handleAddType = async () => {
+  const handleAddType = () => {
+    if (!canManage) return;
+    setNewTypeName("");
+    setAddingType(true);
+  };
+
+  const handleConfirmAddType = async () => {
     if (!canManage) return;
     const previous = form.tipo;
-    const input = window.prompt("Nombre del nuevo tipo de habitación (se guardará en mayúsculas):");
-    if (input === null) return;
-    const normalized = (input || "").trim().toUpperCase();
+    const normalized = (newTypeName || "").trim().toUpperCase();
     if (!normalized) return;
 
     setCreatingType(true);
@@ -222,6 +230,8 @@ const AdminRooms = () => {
       await loadRoomTypes();
       const nextValue = created?.nombre || created?.tipo || normalized;
       setForm((p) => ({ ...p, tipo: nextValue }));
+      setNewTypeName("");
+      setAddingType(false);
     } catch (err) {
       console.error(err);
       const status = err?.response?.status;
@@ -235,6 +245,8 @@ const AdminRooms = () => {
         setTypesError("El tipo ya existe. Selecciónalo en la lista.");
         await loadRoomTypes();
         setForm((p) => ({ ...p, tipo: normalized }));
+        setNewTypeName("");
+        setAddingType(false);
       } else {
         const message = err?.response?.data?.message || "No se pudo crear el tipo.";
         setError(message);
@@ -248,12 +260,13 @@ const AdminRooms = () => {
 
   const resetForm = () => {
     setEditingId(null);
+    setConfirmClear(false);
     setForm(emptyForm);
   };
 
-  const handleTypeChange = async (value) => {
+  const handleTypeChange = (value) => {
     if (value === "__add__") {
-      await handleAddType();
+      handleAddType();
       return;
     }
     setForm((p) => ({ ...p, tipo: value }));
@@ -390,6 +403,37 @@ const AdminRooms = () => {
                       {creatingType ? "Guardando..." : "Agregar"}
                     </button>
                   </div>
+                  {addingType && (
+                    <div className="input-group input-group-sm mt-2">
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="Nuevo tipo (MAYÚSCULAS)"
+                        value={newTypeName}
+                        onChange={(ev) => setNewTypeName(ev.target.value)}
+                        disabled={creatingType}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={handleConfirmAddType}
+                        disabled={creatingType}
+                      >
+                        Guardar
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline-secondary"
+                        onClick={() => {
+                          setAddingType(false);
+                          setNewTypeName("");
+                        }}
+                        disabled={creatingType}
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  )}
                   <div className="d-flex flex-wrap justify-content-between align-items-center mt-2">
                     <div className="form-text mb-0">
                       {typesLoading && <span className="text-muted">Cargando tipos...</span>}
@@ -490,16 +534,36 @@ const AdminRooms = () => {
                       Cancelar edición
                     </button>
                   )}
-                  {editingId && (
-                    <button
-                      type="button"
-                      className="btn btn-warning ms-auto"
-                      onClick={handleForceClear}
-                      disabled={saving || creatingType || !canManage}
-                    >
-                      Despejar cuarto
-                    </button>
-                  )}
+                  {editingId &&
+                    (confirmClear ? (
+                      <div className="btn-group ms-auto">
+                        <button
+                          type="button"
+                          className="btn btn-danger"
+                          onClick={handleForceClear}
+                          disabled={saving || creatingType || !canManage}
+                        >
+                          Confirmar despeje
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-outline-secondary"
+                          onClick={() => setConfirmClear(false)}
+                          disabled={saving}
+                        >
+                          No
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-warning ms-auto"
+                        onClick={() => setConfirmClear(true)}
+                        disabled={saving || creatingType || !canManage}
+                      >
+                        Despejar cuarto
+                      </button>
+                    ))}
                 </div>
               </form>
             </div>

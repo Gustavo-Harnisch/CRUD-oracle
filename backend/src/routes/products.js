@@ -56,8 +56,21 @@ async function resolveTipoId(conn, raw) {
     { n: name }
   );
   const found = (res.rows || [])[0]?.COD_TIPO_SERVICIO;
-  if (!found) throw new AppError('Categoría de producto/servicio no existe', 422);
-  return found;
+  if (found) return found;
+
+  // Si no existe la categoría, se crea automáticamente en catálogo para soportar categorías nuevas desde UI.
+  await conn.execute(
+    `INSERT INTO JRGY_CAT_TIPO_SERVICIO (NOMBRE) VALUES (:n)`,
+    { n: name },
+    { autoCommit: true }
+  );
+  const createdRes = await conn.execute(
+    `SELECT COD_TIPO_SERVICIO FROM JRGY_CAT_TIPO_SERVICIO WHERE UPPER(NOMBRE)=:n`,
+    { n: name }
+  );
+  const createdId = (createdRes.rows || [])[0]?.COD_TIPO_SERVICIO;
+  if (!createdId) throw new AppError('Categoría de producto/servicio no existe', 422);
+  return createdId;
 }
 
 router.get(
@@ -250,7 +263,7 @@ router.put(
   asyncHandler(async (req, res) => {
     const token = extractToken(req);
     const user = await withConnection((conn) => requireUserFromToken(conn, token, false));
-    if (!hasRole(user, ['ADMIN'])) throw new AppError('No autorizado', 403);
+    if (!hasRole(user, ['ADMIN', 'EMPLOYEE'])) throw new AppError('No autorizado', 403);
 
     const servicioId = Number(req.params.id);
     if (!servicioId) throw new AppError('Servicio inválido', 400);

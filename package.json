@@ -1,0 +1,19 @@
+{
+  "name": "ucm-db-crud-oracle",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
+  "scripts": {
+    "dev": "npm run build:frontend && node backend/src/index.js",
+    "build": "npm run build:frontend",
+    "build:frontend": "npm run build --workspace=booking-ucm",
+    "start": "node backend/src/index.js",
+    "lint": "npm run lint --workspace=booking-ucm"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

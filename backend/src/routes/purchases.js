@@ -95,7 +95,7 @@ router.post(
     const detalleJson = JSON.stringify(
       detalle.map((item) => ({
         proveedorId: Number(item.proveedorId),
-        productoId: Number(item.productoId),
+        productoId: item.productoId ? Number(item.productoId) : null,
         nombreProducto: item.nombreProducto || null,
         cantidad: Number(item.cantidad || 0),
         precioCompra: Number(item.precioCompra || 0)

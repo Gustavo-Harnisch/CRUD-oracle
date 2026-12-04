@@ -29,6 +29,9 @@ const AdminEmployees = () => {
   const [departments, setDepartments] = useState([]);
   const [categories, setCategories] = useState([]);
   const [categoriesError, setCategoriesError] = useState("");
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
   const load = async () => {
     setLoading(true);
@@ -126,15 +129,20 @@ const AdminEmployees = () => {
   };
 
   const handleAddCategoria = () => {
-    const name = window.prompt("Nombre de la categoría (se guardará en MAYÚSCULAS):");
-    if (name === null) return;
-    const normalized = (name || "").trim().toUpperCase();
+    setNewCategoryName("");
+    setAddingCategory(true);
+  };
+
+  const handleConfirmAddCategoria = () => {
+    const normalized = (newCategoryName || "").trim().toUpperCase();
     if (!normalized) return;
     setCategories((prev) => {
       const set = new Set(prev || []);
       set.add(normalized);
       return Array.from(set);
     });
+    setNewCategoryName("");
+    setAddingCategory(false);
   };
 
   const handleSubmit = async (e) => {
@@ -176,10 +184,10 @@ const AdminEmployees = () => {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm("¿Eliminar este empleado?")) return;
     setError("");
     try {
       await deleteEmployee(id);
+      setConfirmDeleteId(null);
       await load();
     } catch (err) {
       const status = err?.response?.status;
@@ -302,6 +310,34 @@ const AdminEmployees = () => {
                     </button>
                     {categoriesError && <span className="text-danger small">{categoriesError}</span>}
                   </div>
+                  {addingCategory && (
+                    <div className="input-group input-group-sm mb-2">
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="Categoría (MAYÚSCULAS)"
+                        value={newCategoryName}
+                        onChange={(ev) => setNewCategoryName(ev.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={handleConfirmAddCategoria}
+                      >
+                        Agregar
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline-secondary"
+                        onClick={() => {
+                          setAddingCategory(false);
+                          setNewCategoryName("");
+                        }}
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  )}
                   <div className="row g-2">
                     <div className="col-md-6">
                       <div className="border rounded p-2 h-100">
@@ -512,9 +548,33 @@ const AdminEmployees = () => {
                               <button className="btn btn-outline-primary" type="button" onClick={() => handleEdit(e)}>
                                 {e.id ? "Editar" : "Completar"}
                               </button>
-                              <button className="btn btn-outline-danger" type="button" disabled={!e.id}>
-                                Eliminar
-                              </button>
+                              {confirmDeleteId === e.id && e.id ? (
+                                <>
+                                  <button
+                                    className="btn btn-danger"
+                                    type="button"
+                                    onClick={() => handleDelete(e.id)}
+                                  >
+                                    Confirmar
+                                  </button>
+                                  <button
+                                    className="btn btn-outline-secondary"
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(null)}
+                                  >
+                                    No
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  className="btn btn-outline-danger"
+                                  type="button"
+                                  disabled={!e.id}
+                                  onClick={() => setConfirmDeleteId(e.id)}
+                                >
+                                  Eliminar
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>

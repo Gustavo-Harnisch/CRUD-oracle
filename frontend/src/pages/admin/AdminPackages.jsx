@@ -6,6 +6,8 @@ import {
   deleteService,
   changeServiceStatus,
   fetchAllowedServiceTypes,
+  fetchPackageServices,
+  replacePackageServices,
 } from "../../services/serviceService";
 import {
   listProducts,
@@ -55,6 +57,7 @@ const AdminPackages = () => {
   const [filters, setFilters] = useState({ search: "", estado: "" });
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
   const computeTotal = (svc, items = []) => {
     const base = Number(svc?.precio || 0);
@@ -99,7 +102,7 @@ const AdminPackages = () => {
 
       const pkgServices = (svcData || []).filter((s) => {
         const type = (s.tipo || "").trim().toUpperCase();
-        const matchesAllowed = allowedTypes === null || allowedTypes.includes(type);
+        const matchesAllowed = allowedFromApi === null || allowedFromApi.includes(type);
         return matchesAllowed && (isPackage(s) || type.length > 0);
       });
       const relations = await Promise.all(
@@ -262,9 +265,9 @@ const AdminPackages = () => {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm("¿Eliminar este paquete?")) return;
     try {
       await deleteService(id);
+      setConfirmDeleteId(null);
       await load();
     } catch (err) {
       console.error(err);
@@ -434,7 +437,7 @@ const AdminPackages = () => {
               {allowedTypes ? (
                 <select
                   className="form-select"
-                  value={form.tipo || allowedTypes[0]}
+                  value={form.tipo || allowedTypes?.[0] || ""}
                   onChange={(e) => setForm((p) => ({ ...p, tipo: e.target.value }))}
                 >
                   {allowedTypes.map((t) => (
@@ -663,17 +666,36 @@ const AdminPackages = () => {
                       <td>{pkg.productos?.length || 0}</td>
                       <td>$ {Number(pkg.totalEstimado || pkg.precio || 0).toLocaleString()}</td>
                       <td className="text-end">
-                        <div className="btn-group btn-group-sm" role="group">
-                          <button type="button" className="btn btn-outline-primary" onClick={() => handleEdit(pkg)}>
-                            Editar
-                          </button>
-                          <button type="button" className="btn btn-outline-secondary" onClick={() => toggleStatus(pkg)}>
-                            {pkg.estado?.toLowerCase() === "activo" ? "Inactivar" : "Activar"}
-                          </button>
-                          <button type="button" className="btn btn-outline-danger" onClick={() => handleDelete(pkg.id)}>
-                            Eliminar
-                          </button>
-                        </div>
+                        {confirmDeleteId === pkg.id ? (
+                          <div className="btn-group btn-group-sm" role="group">
+                            <button type="button" className="btn btn-danger" onClick={() => handleDelete(pkg.id)}>
+                              Confirmar
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-outline-secondary"
+                              onClick={() => setConfirmDeleteId(null)}
+                            >
+                              No
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="btn-group btn-group-sm" role="group">
+                            <button type="button" className="btn btn-outline-primary" onClick={() => handleEdit(pkg)}>
+                              Editar
+                            </button>
+                            <button type="button" className="btn btn-outline-secondary" onClick={() => toggleStatus(pkg)}>
+                              {pkg.estado?.toLowerCase() === "activo" ? "Inactivar" : "Activar"}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-outline-danger"
+                              onClick={() => setConfirmDeleteId(pkg.id)}
+                            >
+                              Eliminar
+                            </button>
+                          </div>
+                        )}
                       </td>
                     </tr>
                   ))}

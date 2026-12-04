@@ -22,6 +22,7 @@ const AdminDepartments = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
   useEffect(() => {
     load();
@@ -119,10 +120,10 @@ const AdminDepartments = () => {
 
   const handleDelete = async (id) => {
     if (!canManage) return;
-    if (!window.confirm("¿Eliminar este departamento?")) return;
     setError("");
     try {
       await deleteDepartment(id);
+      setConfirmDeleteId(null);
       await load();
     } catch (err) {
       console.error(err);
@@ -290,14 +291,34 @@ const AdminDepartments = () => {
                               >
                                 Editar
                               </button>
-                              <button
-                                className="btn btn-outline-danger"
-                                type="button"
-                                onClick={() => handleDelete(d.id)}
-                                disabled={!canManage}
-                              >
-                                Eliminar
-                              </button>
+                              {confirmDeleteId === d.id ? (
+                                <>
+                                  <button
+                                    className="btn btn-danger"
+                                    type="button"
+                                    onClick={() => handleDelete(d.id)}
+                                    disabled={!canManage}
+                                  >
+                                    Confirmar
+                                  </button>
+                                  <button
+                                    className="btn btn-outline-secondary"
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(null)}
+                                  >
+                                    No
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  className="btn btn-outline-danger"
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(d.id)}
+                                  disabled={!canManage}
+                                >
+                                  Eliminar
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>

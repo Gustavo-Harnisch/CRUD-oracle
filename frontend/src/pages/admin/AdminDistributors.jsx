@@ -19,6 +19,8 @@ const AdminDistributors = () => {
   const [loadingCities, setLoadingCities] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [notice, setNotice] = useState("");
   const isAdmin = Array.isArray(user?.roles) && user.roles.map((r) => String(r).toUpperCase()).includes("ADMIN");
 
   const load = async () => {
@@ -141,10 +143,11 @@ const AdminDistributors = () => {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm("¿Eliminar este proveedor?")) return;
     setError("");
+    setNotice("");
     try {
       await deleteProvider(id);
+      setConfirmDeleteId(null);
       await load();
     } catch (err) {
       const status = err?.response?.status;
@@ -162,6 +165,7 @@ const AdminDistributors = () => {
   const handleRequestPurchase = async (supplierId) => {
     // Empleado puede registrar solicitud de compra mínima.
     setError("");
+    setNotice("");
     try {
       await createPurchase({
         detalle: [
@@ -174,7 +178,7 @@ const AdminDistributors = () => {
           },
         ],
       });
-      alert("Solicitud registrada (pendiente detalle real).");
+      setNotice("Solicitud registrada (pendiente detalle real).");
     } catch (err) {
       const status = err?.response?.status;
       if (status === 401) {
@@ -198,6 +202,9 @@ const AdminDistributors = () => {
         </div>
         <span className={`badge ${getStatusClasses(PAGE_STATUS.LIVE)}`}>{PAGE_STATUS.LIVE}</span>
       </div>
+
+      {error && <div className="alert alert-danger">{error}</div>}
+      {notice && <div className="alert alert-success">{notice}</div>}
 
       <div className="row g-3 g-xl-4 align-items-start">
         <div className="col-lg-5 col-xl-4">
@@ -352,25 +359,44 @@ const AdminDistributors = () => {
                         <td className="py-3">{s.regionNombre || "-"}</td>
                         <td className="py-3">{s.cityNombre || "-"}</td>
                         <td className="text-end py-3">
-                          <div className="btn-group btn-group-sm">
-                            {isAdmin && (
-                              <button className="btn btn-outline-primary" type="button" onClick={() => handleEdit(s)}>
-                                Editar
+                          {confirmDeleteId === s.id ? (
+                            <div className="btn-group btn-group-sm">
+                              <button className="btn btn-danger" type="button" onClick={() => handleDelete(s.id)}>
+                                Confirmar
                               </button>
-                            )}
-                            <button
-                              className="btn btn-outline-secondary"
-                              type="button"
-                              onClick={() => handleRequestPurchase(s.id)}
-                            >
-                              Solicitar compra
-                            </button>
-                            {isAdmin && (
-                              <button className="btn btn-outline-danger" type="button" onClick={() => handleDelete(s.id)}>
-                                Eliminar
+                              <button
+                                className="btn btn-outline-secondary"
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                              >
+                                No
                               </button>
-                            )}
-                          </div>
+                            </div>
+                          ) : (
+                            <div className="btn-group btn-group-sm">
+                              {isAdmin && (
+                                <button className="btn btn-outline-primary" type="button" onClick={() => handleEdit(s)}>
+                                  Editar
+                                </button>
+                              )}
+                              <button
+                                className="btn btn-outline-secondary"
+                                type="button"
+                                onClick={() => handleRequestPurchase(s.id)}
+                              >
+                                Solicitar compra
+                              </button>
+                              {isAdmin && (
+                                <button
+                                  className="btn btn-outline-danger"
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(s.id)}
+                                >
+                                  Eliminar
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </td>
                       </tr>
                     ))}

@@ -43,6 +43,11 @@ const formatDate = (value) => {
   return d.toLocaleDateString();
 };
 
+const compactEventType = (val = "") =>
+  String(val || "")
+    .toLowerCase()
+    .replace(/[\s_-]+/g, "");
+
 const EmployeeClients = () => {
   const [reservations, setReservations] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -74,11 +79,14 @@ const EmployeeClients = () => {
             console.error("Error cargando eventos de reserva", res.id, err);
           }
 
-          const hasCheckin = (events || []).some((e) => (e.tipo || "").toLowerCase().includes("check-in"));
-          const hasCheckout = (events || []).some((e) => (e.tipo || "").toLowerCase().includes("check-out"));
+          const hasCheckin = (events || []).some((e) => compactEventType(e.tipo).includes("checkin"));
           const hasCheckoutRequest = (events || []).some((e) => {
-            const t = (e.tipo || "").toLowerCase();
-            return t.includes("check-out") && t.includes("solic");
+            const t = compactEventType(e.tipo);
+            return t.includes("checkout") && t.includes("solic");
+          });
+          const hasCheckout = (events || []).some((e) => {
+            const t = compactEventType(e.tipo);
+            return t.includes("checkout") && !t.includes("solic");
           });
           const startRaw = res.fechaInicio ?? res.start ?? res.fecha_inicio;
           const startDate = parseDate(startRaw);
@@ -120,9 +128,10 @@ const EmployeeClients = () => {
     const deriveStatus = (res, startDate, endDate, hasCheckin, hasCheckout, hasCheckoutRequest) => {
       const base = String(res.estado || res.status || "CREADA").toUpperCase();
       if (base.includes("CANCEL")) return "CANCELADA";
-      if (hasCheckout) return "FINALIZADA";
+      if (base.includes("FINAL") || hasCheckout) return "FINALIZADA";
       if (hasCheckoutRequest || base.includes("CHECKOUT")) return "CHECKOUT_SOLICITADO";
-      if (hasCheckin) return "EN PROCESO";
+      if (hasCheckin || base.includes("PROCES")) return "EN PROCESO";
+      if (base.includes("CONFIRM")) return "CONFIRMADA";
       if (startDate && startDate < todayStart) return "ATRASADO";
       if (startDate && startDate <= todayEnd) return "EN PROCESO";
       return "CREADA";
@@ -147,12 +156,17 @@ const EmployeeClients = () => {
       const arrivalStatus = res.arrivalStatus || "upcoming";
       const hasCheckin = Boolean(res.hasCheckin);
       const events = res.events || [];
-      const hasCheckout = events.some((e) => (e.tipo || "").toLowerCase().includes("check-out"));
       const hasCheckoutRequest =
         Boolean(res.hasCheckoutRequest) ||
         events.some((e) => {
-          const t = (e.tipo || "").toLowerCase();
-          return t.includes("check-out") && t.includes("solic");
+          const t = compactEventType(e.tipo);
+          return t.includes("checkout") && t.includes("solic");
+        });
+      const hasCheckout =
+        Boolean(res.hasCheckout) ||
+        events.some((e) => {
+          const t = compactEventType(e.tipo);
+          return t.includes("checkout") && !t.includes("solic");
         });
       const derivedStatus = deriveStatus(res, startDate, endDate, hasCheckin, hasCheckout, hasCheckoutRequest);
 

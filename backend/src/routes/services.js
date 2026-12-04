@@ -90,8 +90,21 @@ async function resolveTipoId(conn, raw) {
     { n: name }
   );
   const found = (res.rows || [])[0]?.COD_TIPO_SERVICIO;
-  if (!found) throw new AppError('Categoría de servicio no existe', 422);
-  return found;
+  if (found) return found;
+
+  // Si no existe la categoría, se crea automáticamente en catálogo para soportar categorías nuevas desde UI.
+  await conn.execute(
+    `INSERT INTO JRGY_CAT_TIPO_SERVICIO (NOMBRE) VALUES (:n)`,
+    { n: name },
+    { autoCommit: true }
+  );
+  const createdRes = await conn.execute(
+    `SELECT COD_TIPO_SERVICIO FROM JRGY_CAT_TIPO_SERVICIO WHERE UPPER(NOMBRE)=:n`,
+    { n: name }
+  );
+  const createdId = (createdRes.rows || [])[0]?.COD_TIPO_SERVICIO;
+  if (!createdId) throw new AppError('Categoría de servicio no existe', 422);
+  return createdId;
 }
 
 async function resolveTipoInfo(conn, raw) {

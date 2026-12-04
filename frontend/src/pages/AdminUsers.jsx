@@ -8,6 +8,7 @@ const AdminUsers = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [filters, setFilters] = useState({ search: "", role: "" });
 
   useEffect(() => {
@@ -31,15 +32,13 @@ const AdminUsers = () => {
   }, []);
 
   const handleDelete = async (id) => {
-    const confirmed = window.confirm("¿Eliminar este usuario?");
-    if (!confirmed) return;
-
     setDeletingId(id);
     setError(null);
 
     try {
       await deleteUser(id);
       setUsers((prev) => prev.filter((u) => u.id !== id));
+      setConfirmDeleteId(null);
     } catch (err) {
       setError(
         err?.response?.data?.message ||
@@ -171,14 +170,35 @@ const AdminUsers = () => {
                           <Link to={`/admin/users/${u.id}/edit`} className="btn btn-outline-primary">
                             Editar
                           </Link>
-                          <button
-                            type="button"
-                            className="btn btn-outline-danger"
-                            onClick={() => handleDelete(u.id)}
-                            disabled={deletingId === u.id}
-                          >
-                            {deletingId === u.id ? "Eliminando..." : "Eliminar"}
-                          </button>
+                          {confirmDeleteId === u.id ? (
+                            <>
+                              <button
+                                type="button"
+                                className="btn btn-danger"
+                                onClick={() => handleDelete(u.id)}
+                                disabled={deletingId === u.id}
+                              >
+                                {deletingId === u.id ? "Eliminando..." : "Confirmar"}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-outline-secondary"
+                                onClick={() => setConfirmDeleteId(null)}
+                                disabled={deletingId === u.id}
+                              >
+                                No
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn btn-outline-danger"
+                              onClick={() => setConfirmDeleteId(u.id)}
+                              disabled={deletingId === u.id}
+                            >
+                              {deletingId === u.id ? "Eliminando..." : "Eliminar"}
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

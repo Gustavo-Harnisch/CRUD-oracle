@@ -1,6 +1,6 @@
 import axios from "axios";
 
-const baseURL = import.meta?.env?.VITE_API_URL || "http://localhost:3000/api";
+const baseURL = import.meta?.env?.VITE_API_URL || "/api";
 const STORAGE_KEY = "booking_ucm_auth";
 
 const getStoredToken = () => {
@@ -35,12 +35,12 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     const status = error?.response?.status;
-    const message = error?.response?.data?.message || "";
+    const requestUrl = String(error?.config?.url || "");
+    const isSessionBootstrap = requestUrl.includes("/auth/me");
     if (status === 401 && typeof window !== "undefined") {
-      // Token inválido o expirado: limpiar sesión y redirigir a login.
+      // Token inválido o expirado: limpiar sesión y redirigir a login (salvo bootstrap /auth/me).
       localStorage.removeItem(STORAGE_KEY);
-      // Opcional: redirigir automáticamente
-      if (!window.location.pathname.includes("/login")) {
+      if (!isSessionBootstrap && !window.location.pathname.includes("/login")) {
         window.location.href = "/login";
       }
     }

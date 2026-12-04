@@ -1,4 +1,6 @@
 // src/components/BookingDetailCard.jsx
+import { useEffect, useState } from "react";
+
 const statusBadge = (status = "") => {
   const normalized = status.toLowerCase();
   if (normalized === "confirmada") return "badge bg-success-subtle text-success border";
@@ -20,6 +22,12 @@ const BookingDetailCard = ({
   canRequestCheckout = false,
   requestingCheckout = false,
 }) => {
+  const [confirmAction, setConfirmAction] = useState(null);
+
+  useEffect(() => {
+    setConfirmAction(null);
+  }, [booking?.id, booking?.status]);
+
   if (!booking) return null;
 
   const totalHabitacion = booking.totalHabitacion ?? booking.total_habitacion;
@@ -40,29 +48,29 @@ const BookingDetailCard = ({
   return (
     <div className="card shadow-sm mt-3">
       <div className="card-body">
-        <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-2">
+        <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-2">
           <div>
             <p className="text-uppercase text-muted small mb-1">Detalle de reserva</p>
-            <h2 className="h6 mb-0">{booking.id}</h2>
+            <h2 className="h6 mb-0">Reserva #{booking.id}</h2>
           </div>
-          <div className="d-flex align-items-center gap-2">
+          <div className="d-flex flex-wrap align-items-center gap-2">
             <span className={statusBadge(booking.status)}>{booking.status}</span>
-            {canRequestCheckout && onRequestCheckout && (
+            {canRequestCheckout && onRequestCheckout && confirmAction !== "checkout" && (
               <button
                 type="button"
                 className="btn btn-outline-primary btn-sm"
-                onClick={onRequestCheckout}
-                disabled={requestingCheckout}
+                onClick={() => setConfirmAction("checkout")}
+                disabled={requestingCheckout || canceling}
               >
                 {requestingCheckout ? "Solicitando..." : "Solicitar check-out"}
               </button>
             )}
-            {canCancel && onCancel && (
+            {canCancel && onCancel && confirmAction !== "cancel" && (
               <button
                 type="button"
                 className="btn btn-outline-danger btn-sm"
-                onClick={onCancel}
-                disabled={canceling}
+                onClick={() => setConfirmAction("cancel")}
+                disabled={canceling || requestingCheckout}
               >
                 {canceling ? "Cancelando..." : "Cancelar reserva"}
               </button>
@@ -74,6 +82,61 @@ const BookingDetailCard = ({
             )}
           </div>
         </div>
+
+        {confirmAction === "cancel" && (
+          <div className="alert alert-warning d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 py-2 my-2">
+            <span className="small fw-semibold">¿Confirmas que deseas cancelar la reserva #{booking.id}?</span>
+            <div className="d-flex gap-2">
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                disabled={canceling}
+                onClick={async () => {
+                  await onCancel();
+                  setConfirmAction(null);
+                }}
+              >
+                {canceling ? "Cancelando..." : "Sí, cancelar"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline-secondary btn-sm"
+                disabled={canceling}
+                onClick={() => setConfirmAction(null)}
+              >
+                No, volver
+              </button>
+            </div>
+          </div>
+        )}
+
+        {confirmAction === "checkout" && (
+          <div className="alert alert-info d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 py-2 my-2">
+            <span className="small fw-semibold">¿Confirmas solicitar el check-out para la reserva #{booking.id}?</span>
+            <div className="d-flex gap-2">
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={requestingCheckout}
+                onClick={async () => {
+                  await onRequestCheckout();
+                  setConfirmAction(null);
+                }}
+              >
+                {requestingCheckout ? "Solicitando..." : "Sí, solicitar check-out"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline-secondary btn-sm"
+                disabled={requestingCheckout}
+                onClick={() => setConfirmAction(null)}
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="row g-2 mb-3">
           <div className="col-md-3">
             <p className="text-muted small mb-1">Habitación</p>
@@ -106,7 +169,7 @@ const BookingDetailCard = ({
             {events.map((ev) => (
               <li key={ev.id} className="py-2 border-bottom">
                 <p className="mb-1 fw-semibold">{ev.tipo || ev.type}</p>
-                <small className="text-muted d-block">Fecha: {ev.fecha || ev.date}</small>
+                <small className="text-muted d-block">Fecha: {formatDate(ev.fecha || ev.date)}</small>
                 <small className="text-muted d-block">Notas: {ev.notas || ev.notes || "Sin notas"}</small>
               </li>
             ))}

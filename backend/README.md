@@ -26,7 +26,7 @@ La API quedará en `http://localhost:3000/api` (cambia `PORT` si necesitas otro)
 ## Notas Oracle
 - Se conecta a la misma base y tabla de usuarios (`JRGY_USUARIO`).  
 - Al iniciar crea la tabla `TOKENS` si no existe (FK a `JRGY_USUARIO(COD_USUARIO)`).
-- `node-oracledb` 6 usa modo Thin por defecto. Si habilitas el modo Thick, necesitarás Oracle Instant Client.
+- `node-oracledb` requiere librerías cliente Oracle (Instant Client). Si aparece `DPI-1047`, instala las librerías y exporta `LD_LIBRARY_PATH` según la guía oficial.
 
 ## Endpoints
 - `POST /api/auth/login`, `POST /api/auth/register`, `POST /api/auth/logout`, `GET /api/auth/me`.

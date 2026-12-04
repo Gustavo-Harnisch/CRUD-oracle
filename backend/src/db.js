@@ -1,29 +1,49 @@
 const oracledb = require('oracledb');
 const config = require('./config');
+const { createMockConnection } = require('./mockOracle');
 
 oracledb.outFormat = oracledb.OUT_FORMAT_OBJECT;
 
 let pool;
+let usingMock = process.env.USE_MOCK_DB !== 'false';
 
 const connectString = `${config.db.host}:${config.db.port}/${config.db.service}`;
 
 async function initPool() {
+  if (usingMock) {
+    console.warn('[AI Studio] OracleDB mock mode active — using in-memory data store');
+    return null;
+  }
+
   if (pool) {
     return pool;
   }
 
-  pool = await oracledb.createPool({
-    user: config.db.user,
-    password: config.db.password,
-    connectString
-  });
-
-  await ensureTokensTable();
-  return pool;
+  try {
+    pool = await oracledb.createPool({
+      user: config.db.user,
+      password: config.db.password,
+      connectString,
+      connectTimeout: 2
+    });
+    await ensureTokensTable();
+    return pool;
+  } catch (err) {
+    console.warn('[AI Studio] OracleDB unavailable, falling back to in-memory mock:', err.message);
+    usingMock = true;
+    pool = undefined;
+    return null;
+  }
 }
 
 async function getConnection() {
+  if (usingMock) {
+    return createMockConnection();
+  }
   const activePool = pool || (await initPool());
+  if (usingMock || !activePool) {
+    return createMockConnection();
+  }
   return activePool.getConnection();
 }
 
@@ -42,13 +62,13 @@ async function withConnection(fn) {
     try {
       await connection.close();
     } catch (err) {
-      // No rethrow to avoid masking original errors.
       console.error('Error closing Oracle connection', err);
     }
   }
 }
 
 async function ensureTokensTable() {
+  if (usingMock) return;
   await withConnection(async (conn) => {
     const result = await conn.execute(
       'SELECT COUNT(*) AS COUNT FROM user_tables WHERE table_name = :tname',

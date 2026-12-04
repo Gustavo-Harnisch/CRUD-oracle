@@ -13,6 +13,8 @@ const AdminReservations = () => {
   const [form, setForm] = useState({ habitacionId: "", fechaInicio: "", fechaFin: "", huespedes: 1 });
   const [editingId, setEditingId] = useState(null);
   const [transfering, setTransfering] = useState(false);
+  const [confirmCancelId, setConfirmCancelId] = useState(null);
+  const [transferForm, setTransferForm] = useState(null);
 
   useEffect(() => {
     load();
@@ -90,10 +92,10 @@ const AdminReservations = () => {
   };
 
   const handleCancelReservation = async (id) => {
-    if (!window.confirm("¿Cancelar esta reserva?")) return;
     setError("");
     try {
       await cancelReservation(id);
+      setConfirmCancelId(null);
       await load();
     } catch (err) {
       const status = err?.response?.status;
@@ -106,10 +108,15 @@ const AdminReservations = () => {
     }
   };
 
-  const handleTransfer = async (r) => {
-    const target = window.prompt("Nuevo usuario ID para transferir la reserva:");
-    if (target === null) return;
-    const newUserId = Number(target);
+  const handleOpenTransfer = (r) => {
+    setError("");
+    setTransferForm({ reservaId: r.id, habitacionId: r.habitacionId, userId: "" });
+  };
+
+  const handleConfirmTransfer = async (e) => {
+    e.preventDefault();
+    if (!transferForm) return;
+    const newUserId = Number(transferForm.userId);
     if (!newUserId) {
       setError("Usuario destino inválido.");
       return;
@@ -117,7 +124,8 @@ const AdminReservations = () => {
     setError("");
     setTransfering(true);
     try {
-      await transferRoomReservation(r.habitacionId, newUserId);
+      await transferRoomReservation(transferForm.habitacionId, newUserId);
+      setTransferForm(null);
       await load();
     } catch (err) {
       const status = err?.response?.status;
@@ -310,6 +318,38 @@ const AdminReservations = () => {
                 </div>
               </div>
 
+              {transferForm && (
+                <form
+                  onSubmit={handleConfirmTransfer}
+                  className="alert alert-light border d-flex flex-wrap align-items-center gap-2 mb-3"
+                >
+                  <span className="small fw-semibold">
+                    Transferir reserva #{transferForm.reservaId} (Hab. ID {transferForm.habitacionId}) a usuario ID:
+                  </span>
+                  <input
+                    type="number"
+                    min="1"
+                    className="form-control form-control-sm"
+                    style={{ maxWidth: "180px" }}
+                    placeholder="ID usuario destino"
+                    value={transferForm.userId}
+                    onChange={(e) => setTransferForm((p) => ({ ...p, userId: e.target.value }))}
+                    required
+                  />
+                  <button type="submit" className="btn btn-sm btn-warning" disabled={transfering}>
+                    {transfering ? "Transfiriendo..." : "Confirmar"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-secondary"
+                    onClick={() => setTransferForm(null)}
+                    disabled={transfering}
+                  >
+                    Cancelar
+                  </button>
+                </form>
+              )}
+
               {loading ? (
                 <p className="text-muted small mb-0">Cargando reservas...</p>
               ) : (
@@ -353,27 +393,46 @@ const AdminReservations = () => {
                             <td className="text-end">$ {Number(r.total || 0).toLocaleString()}</td>
                             <td>{renderEstado(r.estado)}</td>
                         <td className="text-end">
-                          <div className="btn-group btn-group-sm">
-                            <button type="button" className="btn btn-outline-primary" onClick={() => handleEdit(r)}>
-                              Editar
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-outline-danger"
-                              onClick={() => handleCancelReservation(r.id)}
-                              disabled={(r.estado || "").toUpperCase() === "CANCELADA"}
-                            >
-                              Cancelar
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-outline-warning"
-                              onClick={() => handleTransfer(r)}
-                              disabled={transfering}
-                            >
-                              {transfering ? "..." : "Transferir"}
-                            </button>
-                          </div>
+                          {confirmCancelId === r.id ? (
+                            <div className="btn-group btn-group-sm">
+                              <button
+                                type="button"
+                                className="btn btn-danger"
+                                onClick={() => handleCancelReservation(r.id)}
+                              >
+                                Confirmar
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-outline-secondary"
+                                onClick={() => setConfirmCancelId(null)}
+                              >
+                                No
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="btn-group btn-group-sm">
+                              <button type="button" className="btn btn-outline-primary" onClick={() => handleEdit(r)}>
+                                Editar
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-outline-danger"
+                                onClick={() => setConfirmCancelId(r.id)}
+                                disabled={(r.estado || "").toUpperCase() === "CANCELADA"}
+                              >
+                                Cancelar
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-outline-warning"
+                                onClick={() => handleOpenTransfer(r)}
+                                disabled={transfering}
+                              >
+                                Transferir
+                              </button>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     );

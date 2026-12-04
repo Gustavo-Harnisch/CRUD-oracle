@@ -41,52 +41,55 @@ const EmployeeServices = () => {
   });
   const [editingProductId, setEditingProductId] = useState(null);
   const [productSaving, setProductSaving] = useState(false);
+  const [confirmDeleteProductId, setConfirmDeleteProductId] = useState(null);
+
+  const filterProductsByRole = (data, allowed) =>
+    allowed === null
+      ? data || []
+      : (data || []).filter((p) => allowed.includes((p.tipo || "").trim().toUpperCase()));
 
   useEffect(() => {
-    const load = async () => {
+    const loadAll = async () => {
       setError("");
+      setProductError("");
       setLoading(true);
+      setProductsLoading(true);
+      let allowed = isAdmin ? null : [];
       try {
         const typesApi = await fetchAllowedServiceTypes().catch(() => (isAdmin ? null : []));
-        const allowed = isAdmin ? null : Array.isArray(typesApi) ? typesApi : [];
+        allowed = isAdmin ? null : Array.isArray(typesApi) ? typesApi : [];
         setAllowedTypes(allowed);
-        const data = await listServices();
-        const filteredByRole =
-          allowed === null
-            ? data
-            : (data || []).filter((svc) => {
-                const t = (svc.tipo || "").trim().toUpperCase();
-                if (t.includes("PAQU")) return false; // ocultar paquetes
-                return allowed.includes(t);
-              });
-        setServices(filteredByRole || []);
-      } catch (err) {
-        console.error(err);
-        setError("No se pudieron cargar los servicios.");
+
+        const [svcRes, prodRes] = await Promise.allSettled([listServices(), listProducts()]);
+        if (svcRes.status === "fulfilled") {
+          const data = svcRes.value;
+          const filteredByRole =
+            allowed === null
+              ? data
+              : (data || []).filter((svc) => {
+                  const t = (svc.tipo || "").trim().toUpperCase();
+                  if (t.includes("PAQU")) return false;
+                  return allowed.includes(t);
+                });
+          setServices(filteredByRole || []);
+        } else {
+          console.error(svcRes.reason);
+          setError("No se pudieron cargar los servicios.");
+        }
+
+        if (prodRes.status === "fulfilled") {
+          setProducts(filterProductsByRole(prodRes.value, allowed));
+        } else {
+          console.error(prodRes.reason);
+          setProductError("No se pudieron cargar los productos.");
+        }
       } finally {
         setLoading(false);
-      }
-    };
-    const loadProducts = async () => {
-      setProductError("");
-      setProductsLoading(true);
-      try {
-        const data = await listProducts();
-        const filteredByRole =
-          allowedTypes === null
-            ? data
-            : (data || []).filter((p) => allowedTypes.includes((p.tipo || "").trim().toUpperCase()));
-        setProducts(filteredByRole || []);
-      } catch (err) {
-        console.error(err);
-        setProductError("No se pudieron cargar los productos.");
-      } finally {
         setProductsLoading(false);
       }
     };
-    load();
-    loadProducts();
-  }, []);
+    loadAll();
+  }, [isAdmin]);
 
   const filtered = useMemo(() => {
     const hourVal = filters.hour === "" ? null : Number(filters.hour);
@@ -166,7 +169,7 @@ const EmployeeServices = () => {
         await createProduct(payload);
       }
       const data = await listProducts();
-      setProducts(data);
+      setProducts(filterProductsByRole(data, allowedTypes));
       resetProductForm();
     } catch (err) {
       console.error(err);
@@ -178,11 +181,11 @@ const EmployeeServices = () => {
   };
 
   const handleDeleteProduct = async (id) => {
-    if (!window.confirm("¿Eliminar este producto?")) return;
     try {
       await deleteProduct(id);
+      setConfirmDeleteProductId(null);
       const data = await listProducts();
-      setProducts(data);
+      setProducts(filterProductsByRole(data, allowedTypes));
     } catch (err) {
       console.error(err);
       setProductError(err?.response?.data?.message || "No se pudo eliminar el producto.");
@@ -479,14 +482,33 @@ const EmployeeServices = () => {
                   <td>$ {Number(p.precio || 0).toLocaleString()}</td>
                   <td>{p.stock}</td>
                   <td className="text-end">
-                    <div className="btn-group btn-group-sm" role="group">
-                      <button type="button" className="btn btn-outline-primary" onClick={() => handleEditProduct(p)}>
-                        Editar
-                      </button>
-                      <button type="button" className="btn btn-outline-danger" onClick={() => handleDeleteProduct(p.id)}>
-                        Eliminar
-                      </button>
-                    </div>
+                    {confirmDeleteProductId === p.id ? (
+                      <div className="btn-group btn-group-sm" role="group">
+                        <button type="button" className="btn btn-danger" onClick={() => handleDeleteProduct(p.id)}>
+                          Confirmar
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-outline-secondary"
+                          onClick={() => setConfirmDeleteProductId(null)}
+                        >
+                          No
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="btn-group btn-group-sm" role="group">
+                        <button type="button" className="btn btn-outline-primary" onClick={() => handleEditProduct(p)}>
+                          Editar
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-outline-danger"
+                          onClick={() => setConfirmDeleteProductId(p.id)}
+                        >
+                          Eliminar
+                        </button>
+                      </div>
+                    )}
                   </td>
                 </tr>
               ))}
