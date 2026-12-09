@@ -18,7 +18,7 @@ async function generateToken(conn, userId) {
   const token = buildToken(userId, issuedAt, expiresAt);
 
   await conn.execute(
-    'INSERT INTO tokens (user_id, token, expires_at) VALUES (:userId, :token, :expiresAt)',
+    `BEGIN JRGY_PRO_TOKEN_CREAR(:userId, :token, :expiresAt); END;`,
     { userId, token, expiresAt },
     { autoCommit: true }
   );
@@ -27,11 +27,19 @@ async function generateToken(conn, userId) {
 }
 
 async function revokeToken(conn, token) {
-  await conn.execute('DELETE FROM tokens WHERE token = :token', { token }, { autoCommit: true });
+  await conn.execute(
+    `BEGIN JRGY_PRO_TOKEN_REVOCAR(:token); END;`,
+    { token },
+    { autoCommit: true }
+  );
 }
 
 async function revokeAllTokensForUser(conn, userId) {
-  await conn.execute('DELETE FROM tokens WHERE user_id = :userId', { userId }, { autoCommit: true });
+  await conn.execute(
+    `BEGIN JRGY_PRO_TOKEN_REVOCAR_USUARIO(:userId); END;`,
+    { userId },
+    { autoCommit: true }
+  );
 }
 
 module.exports = {

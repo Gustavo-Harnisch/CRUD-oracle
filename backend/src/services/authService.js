@@ -1,3 +1,4 @@
+const oracledb = require('oracledb');
 const { AppError } = require('../utils/errors');
 const config = require('../config');
 const { fetchUserRoles } = require('./userService');
@@ -14,16 +15,14 @@ async function requireUserFromToken(conn, token, requireAdmin = false) {
   }
 
   const res = await conn.execute(
-    `
-      SELECT u.COD_USUARIO, u.NOMBRE_USUARIO, u.APELLIDO1_USUARIO, u.APELLIDO2_USUARIO, u.EMAIL_USUARIO, u.TELEFONO_USUARIO, t.EXPIRES_AT
-      FROM tokens t
-      INNER JOIN JRGY_USUARIO u ON u.COD_USUARIO = t.user_id
-      WHERE t.token = :token
-    `,
-    { token }
+    `BEGIN JRGY_PRO_TOKEN_VALIDAR(:token, :cur); END;`,
+    { token, cur: { dir: oracledb.BIND_OUT, type: oracledb.CURSOR } }
   );
+  const cur = res.outBinds.cur;
+  const rows = (await cur.getRows(1)) || [];
+  await cur.close();
 
-  const row = (res.rows || [])[0];
+  const row = rows[0];
   if (!row) {
     throw new AppError('Token inválido', 401);
   }

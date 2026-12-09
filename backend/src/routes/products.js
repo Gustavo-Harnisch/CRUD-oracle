@@ -8,17 +8,15 @@ const { firstOutValue } = require('../utils/oracle');
 
 const router = express.Router();
 
-const SQL_ALLOWED_TYPES = `
-  SELECT DISTINCT NVL(TRIM(UPPER(h.CATEGORIA)), NVL(TRIM(UPPER(h.TIPO)), NULL)) AS TIPO
-  FROM JRGY_EMPLEADO_HABILIDAD h
-  JOIN JRGY_EMPLEADO e ON e.COD_EMPLEADO = h.COD_EMPLEADO
-  WHERE e.COD_USUARIO = :uid
-`;
-
 async function fetchAllowedTypes(conn, user) {
   if (!user || hasRole(user, ['ADMIN'])) return null;
-  const res = await conn.execute(SQL_ALLOWED_TYPES, { uid: user.id });
-  const rows = res.rows || [];
+  const res = await conn.execute(
+    `BEGIN JRGY_PRO_EMP_TIPOS_PERMITIDOS(:uid, :cur); END;`,
+    { uid: user.id, cur: { dir: oracledb.BIND_OUT, type: oracledb.CURSOR } }
+  );
+  const cur = res.outBinds.cur;
+  const rows = (await cur.getRows()) || [];
+  await cur.close();
   const tipos = rows
     .map((r) => (r.TIPO !== undefined ? r.TIPO : r[0]))
     .filter(Boolean)
@@ -41,36 +39,21 @@ function mapProduct(row) {
   };
 }
 
-// Normaliza el tipo recibido (id o nombre) a un id válido de JRGY_CAT_TIPO_SERVICIO.
+// Normaliza el tipo recibido (id o nombre) a un id válido de JRGY_CAT_TIPO_SERVICIO mediante PA.
 async function resolveTipoId(conn, raw) {
   if (raw === undefined || raw === null || raw === '') return null;
-  const maybeNumber = Number(raw);
-  // Si viene numérico (o string numérico), úsalo directo.
-  if (!Number.isNaN(maybeNumber)) return maybeNumber;
-
-  // Caso nombre: buscar por nombre en mayúsculas.
-  const name = String(raw || '').trim().toUpperCase();
-  if (!name) return null;
-  const res = await conn.execute(
-    `SELECT COD_TIPO_SERVICIO FROM JRGY_CAT_TIPO_SERVICIO WHERE UPPER(NOMBRE)=:n`,
-    { n: name }
-  );
-  const found = (res.rows || [])[0]?.COD_TIPO_SERVICIO;
-  if (found) return found;
-
-  // Si no existe la categoría, se crea automáticamente en catálogo para soportar categorías nuevas desde UI.
-  await conn.execute(
-    `INSERT INTO JRGY_CAT_TIPO_SERVICIO (NOMBRE) VALUES (:n)`,
-    { n: name },
+  const result = await conn.execute(
+    `BEGIN JRGY_PRO_TIPO_SERVPROD_RESOLVER(:raw, :id, :nombre); END;`,
+    {
+      raw: String(raw).trim(),
+      id: { dir: oracledb.BIND_OUT, type: oracledb.NUMBER },
+      nombre: { dir: oracledb.BIND_OUT, type: oracledb.STRING, maxSize: 100 }
+    },
     { autoCommit: true }
   );
-  const createdRes = await conn.execute(
-    `SELECT COD_TIPO_SERVICIO FROM JRGY_CAT_TIPO_SERVICIO WHERE UPPER(NOMBRE)=:n`,
-    { n: name }
-  );
-  const createdId = (createdRes.rows || [])[0]?.COD_TIPO_SERVICIO;
-  if (!createdId) throw new AppError('Categoría de producto/servicio no existe', 422);
-  return createdId;
+  const id = firstOutValue(result.outBinds.id);
+  if (!id) throw new AppError('Categoría de producto/servicio no existe', 422);
+  return id;
 }
 
 router.get(

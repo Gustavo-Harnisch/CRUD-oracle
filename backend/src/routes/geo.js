@@ -10,11 +10,13 @@ router.get(
   asyncHandler(async (_req, res) => {
     const regions = await withConnection(async (conn) => {
       const result = await conn.execute(
-        `SELECT COD_REGION AS ID, REGION AS NOMBRE FROM JRGY_REGION ORDER BY REGION`,
-        [],
-        { outFormat: oracledb.OUT_FORMAT_OBJECT }
+        `BEGIN JRGY_PRO_REGION_LISTAR(:cur); END;`,
+        { cur: { dir: oracledb.BIND_OUT, type: oracledb.CURSOR } }
       );
-      return (result.rows || []).map((r) => ({ id: r.ID, nombre: r.NOMBRE }));
+      const cur = result.outBinds.cur;
+      const rows = (await cur.getRows()) || [];
+      await cur.close();
+      return rows.map((r) => ({ id: r.ID, nombre: r.NOMBRE }));
     });
     res.json(regions);
   })
@@ -28,14 +30,16 @@ router.get(
 
     const cities = await withConnection(async (conn) => {
       const result = await conn.execute(
-        `SELECT COD_CIUDAD AS ID, CIUDAD AS NOMBRE, COD_REGION AS REGION_ID
-         FROM JRGY_CIUDAD
-         WHERE COD_REGION = :regionId
-         ORDER BY CIUDAD`,
-        { regionId },
-        { outFormat: oracledb.OUT_FORMAT_OBJECT }
+        `BEGIN JRGY_PRO_CIUDAD_LISTAR(:regionId, :cur); END;`,
+        {
+          regionId,
+          cur: { dir: oracledb.BIND_OUT, type: oracledb.CURSOR }
+        }
       );
-      return (result.rows || []).map((c) => ({
+      const cur = result.outBinds.cur;
+      const rows = (await cur.getRows()) || [];
+      await cur.close();
+      return rows.map((c) => ({
         id: c.ID,
         nombre: c.NOMBRE,
         regionId: c.REGION_ID

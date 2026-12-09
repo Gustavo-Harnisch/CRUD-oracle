@@ -18,8 +18,8 @@ function mapProvider(row) {
     contacto: row.CORREO || row.CONTACTO || null,
     regionId: row.COD_REGION,
     cityId: row.COD_CIUDAD,
-    regionNombre: row.REGION,
-    cityNombre: row.CIUDAD
+    regionNombre: row.REGION_NOMBRE || row.REGION || null,
+    cityNombre: row.CIUDAD_NOMBRE || row.CIUDAD || null
   };
 }
 
@@ -53,29 +53,19 @@ router.post(
 
     const provider = await withConnection(async (conn) => {
       const result = await conn.execute(
-        `BEGIN JRGY_PRO_PROVEEDOR_CREAR(:nombre, :direccion, :telefono, :region, :ciudad, :id); END;`,
+        `BEGIN JRGY_PRO_PROVEEDOR_CREAR(:nombre, :direccion, :telefono, :region, :ciudad, :id, :correo); END;`,
         {
           nombre: nombre.trim(),
           direccion: direccion || null,
           telefono: telefono ? Number(telefono) : null,
           region: regionId ? Number(regionId) : null,
           ciudad: cityId ? Number(cityId) : null,
-          id: { dir: oracledb.BIND_OUT, type: oracledb.NUMBER }
+          id: { dir: oracledb.BIND_OUT, type: oracledb.NUMBER },
+          correo: contactEmail
         },
         { autoCommit: true }
       );
       const newId = firstOutValue(result.outBinds.id);
-      if (newId && contactEmail !== null) {
-        try {
-          await conn.execute(
-            `UPDATE JRGY_PROVEEDOR SET CORREO = :correo WHERE COD_PROVEEDOR = :id`,
-            { id: newId, correo: contactEmail },
-            { autoCommit: true }
-          );
-        } catch (_err) {
-          // Columna CORREO opcional en esquemas Oracle base
-        }
-      }
       const resList = await conn.execute(
         `BEGIN JRGY_PRO_PROVEEDOR_LISTAR(:cur); END;`,
         { cur: { dir: oracledb.BIND_OUT, type: oracledb.CURSOR } }
@@ -101,34 +91,23 @@ router.put(
     if (!id) throw new AppError('ID inválido', 400);
     const { nombre = '', direccion = '', telefono = null, regionId = null, cityId = null, correo = undefined, contacto = undefined } = req.body || {};
     if (!nombre.trim()) throw new AppError('Nombre requerido', 400);
-    const hasContactUpdate = correo !== undefined || contacto !== undefined;
-    const contactEmail = hasContactUpdate ? String(correo ?? contacto ?? '').trim() || null : undefined;
+    const contactEmail = String(correo ?? contacto ?? '').trim() || null;
 
     await withConnection(async (conn) => {
       try {
         await conn.execute(
-          `BEGIN JRGY_PRO_PROVEEDOR_ACTUALIZAR(:id, :nombre, :direccion, :telefono, :region, :ciudad); END;`,
+          `BEGIN JRGY_PRO_PROVEEDOR_ACTUALIZAR(:id, :nombre, :direccion, :telefono, :region, :ciudad, :correo); END;`,
           {
             id,
             nombre: nombre.trim(),
             direccion: direccion || null,
             telefono: telefono ? Number(telefono) : null,
             region: regionId ? Number(regionId) : null,
-            ciudad: cityId ? Number(cityId) : null
+            ciudad: cityId ? Number(cityId) : null,
+            correo: contactEmail
           },
           { autoCommit: true }
         );
-        if (hasContactUpdate) {
-          try {
-            await conn.execute(
-              `UPDATE JRGY_PROVEEDOR SET CORREO = :correo WHERE COD_PROVEEDOR = :id`,
-              { id, correo: contactEmail },
-              { autoCommit: true }
-            );
-          } catch (_err) {
-            // Columna CORREO opcional en esquemas Oracle base
-          }
-        }
       } catch (err) {
         if (err.errorNum === 20026) throw new AppError('Proveedor no encontrado', 404);
         throw err;

@@ -1009,7 +1009,7 @@ function executeProc(procName, binds = {}) {
         NOMBRE_PROVEEDOR: binds.nombre,
         DIRECCION_PROVEEDOR: binds.direccion || null,
         TELEFONO_PROVEEDOR: binds.telefono || null,
-        CORREO: null,
+        CORREO: binds.correo || null,
         COD_REGION: binds.region ? Number(binds.region) : null,
         COD_CIUDAD: binds.ciudad ? Number(binds.ciudad) : null
       };
@@ -1024,6 +1024,7 @@ function executeProc(procName, binds = {}) {
       prov.NOMBRE_PROVEEDOR = binds.nombre;
       prov.DIRECCION_PROVEEDOR = binds.direccion || null;
       prov.TELEFONO_PROVEEDOR = binds.telefono || null;
+      if (binds.correo !== undefined) prov.CORREO = binds.correo || null;
       prov.COD_REGION = binds.region ? Number(binds.region) : null;
       prov.COD_CIUDAD = binds.ciudad ? Number(binds.ciudad) : null;
       return { outBinds: {} };
@@ -1528,7 +1529,7 @@ function executeProc(procName, binds = {}) {
         FECHA_CREACION: new Date(),
         FECHA_RESPUESTA: null,
         COD_EMPLEADO_ASIGNADO: null,
-        ESTADO: 'ABIERTO'
+        ESTADO: 'RECIBIDO'
       };
       dbState.contacts.push(newContact);
       return { outBinds: { id: [newContact.COD_CONTACTO] } };
@@ -1711,6 +1712,178 @@ function executeProc(procName, binds = {}) {
           ])
         }
       };
+    }
+
+    case 'JRGY_PRO_TOKEN_CREAR': {
+      dbState.seq.token += 1;
+      dbState.tokens.push({
+        id: dbState.seq.token,
+        user_id: Number(binds.userId),
+        token: binds.token,
+        expires_at: binds.expiresAt instanceof Date ? binds.expiresAt.toISOString() : String(binds.expiresAt)
+      });
+      return { outBinds: {} };
+    }
+
+    case 'JRGY_PRO_TOKEN_REVOCAR': {
+      if (binds.token && dbState.revokedTokens) dbState.revokedTokens.add(binds.token);
+      dbState.tokens = dbState.tokens.filter((t) => t.token !== binds.token);
+      return { outBinds: {} };
+    }
+
+    case 'JRGY_PRO_TOKEN_REVOCAR_USUARIO': {
+      if (binds.userId && dbState.revokedUserBefore) {
+        dbState.revokedUserBefore.set(Number(binds.userId), Date.now());
+      }
+      dbState.tokens = dbState.tokens.filter((t) => Number(t.user_id) !== Number(binds.userId));
+      return { outBinds: {} };
+    }
+
+    case 'JRGY_PRO_TOKEN_VALIDAR': {
+      let tok = dbState.tokens.find((t) => t.token === binds.token);
+      if (!tok) {
+        const verified = verifySignedToken(binds.token);
+        if (!verified) return { outBinds: { cur: makeCursor([]) } };
+        tok = {
+          user_id: verified.uid,
+          token: binds.token,
+          expires_at: new Date(verified.expMs).toISOString()
+        };
+      }
+      const u = dbState.users.find((us) => Number(us.COD_USUARIO) === Number(tok.user_id));
+      if (!u) return { outBinds: { cur: makeCursor([]) } };
+      return {
+        outBinds: {
+          cur: makeCursor([
+            {
+              COD_USUARIO: u.COD_USUARIO,
+              NOMBRE_USUARIO: u.NOMBRE_USUARIO,
+              APELLIDO1_USUARIO: u.APELLIDO1_USUARIO,
+              APELLIDO2_USUARIO: u.APELLIDO2_USUARIO,
+              EMAIL_USUARIO: u.EMAIL_USUARIO,
+              TELEFONO_USUARIO: u.TELEFONO_USUARIO,
+              EXPIRES_AT: tok.expires_at
+            }
+          ])
+        }
+      };
+    }
+
+    case 'JRGY_PRO_ROLES_ASEGURAR': {
+      const roles = JSON.parse(binds.rolesJson || '[]');
+      roles.forEach((raw) => {
+        const name = String(raw || '').trim().toUpperCase();
+        if (name && !dbState.roles.some((r) => r.NOMBRE_ROL.toUpperCase() === name)) {
+          dbState.seq.rol += 1;
+          dbState.roles.push({ COD_ROL: dbState.seq.rol, NOMBRE_ROL: name });
+        }
+      });
+      return { outBinds: {} };
+    }
+
+    case 'JRGY_PRO_REGION_LISTAR': {
+      const rows = [...dbState.regions]
+        .sort((a, b) => a.REGION.localeCompare(b.REGION))
+        .map((r) => ({ ID: r.COD_REGION, NOMBRE: r.REGION }));
+      return { outBinds: { cur: makeCursor(rows) } };
+    }
+
+    case 'JRGY_PRO_CIUDAD_LISTAR': {
+      const regionId = Number(binds.regionId);
+      const rows = dbState.cities
+        .filter((c) => Number(c.COD_REGION) === regionId)
+        .sort((a, b) => a.CIUDAD.localeCompare(b.CIUDAD))
+        .map((c) => ({ ID: c.COD_CIUDAD, NOMBRE: c.CIUDAD, REGION_ID: c.COD_REGION }));
+      return { outBinds: { cur: makeCursor(rows) } };
+    }
+
+    case 'JRGY_PRO_EMP_TIPOS_PERMITIDOS': {
+      const emp = dbState.employees.find((e) => Number(e.COD_USUARIO) === Number(binds.uid));
+      if (!emp) return { outBinds: { cur: makeCursor([]) } };
+      const seen = new Set();
+      const rows = [];
+      dbState.employeeSkills
+        .filter((sk) => Number(sk.COD_EMPLEADO) === Number(emp.COD_EMPLEADO))
+        .forEach((sk) => {
+          const tipo = String(sk.CATEGORIA || sk.TIPO || '').trim().toUpperCase();
+          if (tipo && !seen.has(tipo)) {
+            seen.add(tipo);
+            rows.push({ TIPO: tipo });
+          }
+        });
+      return { outBinds: { cur: makeCursor(rows) } };
+    }
+
+    case 'JRGY_PRO_TIPO_SERVPROD_RESOLVER': {
+      const trimmed = String(binds.raw ?? '').trim();
+      if (!trimmed) {
+        return { outBinds: { id: [null], nombre: [null] } };
+      }
+      if (/^\d+(\.\d+)?$/.test(trimmed)) {
+        const vNum = Number(trimmed);
+        const found = dbState.serviceTypes.find((t) => Number(t.COD_TIPO_SERVICIO) === vNum);
+        return {
+          outBinds: {
+            id: [found ? found.COD_TIPO_SERVICIO : null],
+            nombre: [found ? found.NOMBRE.toUpperCase() : null]
+          }
+        };
+      }
+      const upperName = trimmed.toUpperCase();
+      let found = dbState.serviceTypes.find((t) => t.NOMBRE.toUpperCase() === upperName);
+      if (!found) {
+        dbState.seq.tipoServ += 1;
+        found = { COD_TIPO_SERVICIO: dbState.seq.tipoServ, NOMBRE: upperName };
+        dbState.serviceTypes.push(found);
+      }
+      return { outBinds: { id: [found.COD_TIPO_SERVICIO], nombre: [upperName] } };
+    }
+
+    case 'JRGY_PRO_HAB_TRANSFERIR': {
+      const habId = Number(binds.habId);
+      const newUserId = Number(binds.newUserId);
+      if (!dbState.users.some((u) => Number(u.COD_USUARIO) === newUserId)) {
+        throw makeError('Usuario no existe', 20094);
+      }
+      const latestRes = dbState.reservations
+        .filter((r) => Number(r.COD_HABITACION) === habId)
+        .sort((a, b) => new Date(b.FECHA_INICIO) - new Date(a.FECHA_INICIO) || b.COD_RESERVA - a.COD_RESERVA)[0];
+      if (!latestRes) {
+        throw makeError('No hay reservas para esta habitación', 20020);
+      }
+      const room = dbState.rooms.find((h) => Number(h.COD_HABITACION) === habId);
+      if (!room) throw makeError('Habitación no encontrada', 20103);
+      const estOcupada = dbState.roomStatuses.find((e) => e.ESTADO_HABITACION.toUpperCase() === 'OCUPADA');
+      if (!estOcupada) throw makeError('Estado OCUPADA no configurado', 20102);
+
+      latestRes.COD_USUARIO = newUserId;
+      latestRes.UPDATED_AT = new Date();
+      room.COD_USUARIO_OCUPANTE = newUserId;
+      room.COD_ESTADO_HABITACION = estOcupada.COD_ESTADO_HABITACION;
+      return { outBinds: {} };
+    }
+
+    case 'JRGY_PRO_HAB_DESPEJAR': {
+      const habId = Number(binds.habId);
+      const room = dbState.rooms.find((h) => Number(h.COD_HABITACION) === habId);
+      if (!room) throw makeError('Habitación no encontrada', 20103);
+
+      const latestRes = dbState.reservations
+        .filter((r) => Number(r.COD_HABITACION) === habId)
+        .sort((a, b) => new Date(b.FECHA_INICIO) - new Date(a.FECHA_INICIO) || b.COD_RESERVA - a.COD_RESERVA)[0];
+      if (latestRes) {
+        const estFin = dbState.reservationStatuses.find(
+          (e) => e.ESTADO_RESERVA.toUpperCase().replace(/_/g, ' ') === 'FINALIZADA'
+        );
+        if (!estFin) throw makeError('Estado FINALIZADA no configurado', 20102);
+        latestRes.COD_ESTADO_RESERVA = estFin.COD_ESTADO_RESERVA;
+        latestRes.UPDATED_AT = new Date();
+      }
+      const estLibre = dbState.roomStatuses.find((e) => e.ESTADO_HABITACION.toUpperCase() === 'LIBRE');
+      if (!estLibre) throw makeError('Estado LIBRE no configurado', 20102);
+      room.COD_ESTADO_HABITACION = estLibre.COD_ESTADO_HABITACION;
+      room.COD_USUARIO_OCUPANTE = null;
+      return { outBinds: {} };
     }
 
     default:

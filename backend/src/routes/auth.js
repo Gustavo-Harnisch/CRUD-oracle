@@ -14,8 +14,6 @@ const {
 } = require('../utils/validators');
 const {
   fetchUserRoles,
-  findRoleIds,
-  assignRoles,
   fetchUserWithRoles
 } = require('../services/userService');
 const { extractToken, requireUserFromToken } = require('../services/authService');

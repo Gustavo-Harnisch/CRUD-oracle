@@ -8,22 +8,6 @@ const { hasRole } = require('../utils/authz');
 
 const router = express.Router();
 
-const SQL_LIST_ROOM_TYPES = `
-  SELECT
-    COD_TIPO_HABITACION AS ID,
-    TIPO_HABITACION AS TIPO
-  FROM JRGY_CAT_TIPO_HABITACION
-  ORDER BY TIPO_HABITACION
-`;
-
-const SQL_FIND_ROOM_TYPE = `
-  SELECT
-    COD_TIPO_HABITACION AS ID,
-    TIPO_HABITACION AS TIPO
-  FROM JRGY_CAT_TIPO_HABITACION
-  WHERE UPPER(TIPO_HABITACION) = :nombre
-`;
-
 function mapRoom(row) {
   if (!row || row.ID === undefined) return null;
   const reserva =
@@ -63,21 +47,14 @@ function mapRoomType(row) {
 }
 
 async function listRoomTypes(conn) {
-  try {
-    const result = await conn.execute(
-      `BEGIN JRGY_PRO_TIPO_HAB_LISTAR(:cur); END;`,
-      { cur: { dir: oracledb.BIND_OUT, type: oracledb.CURSOR } }
-    );
-    const cursor = result.outBinds.cur;
-    const rows = (await cursor.getRows()) || [];
-    await cursor.close();
-    return rows.map(mapRoomType).filter(Boolean);
-  } catch (err) {
-    console.warn('Fallo JRGY_PRO_TIPO_HAB_LISTAR, se usa SELECT directo', err);
-    const fallback = await conn.execute(SQL_LIST_ROOM_TYPES);
-    const rows = fallback.rows || [];
-    return rows.map(mapRoomType).filter(Boolean);
-  }
+  const result = await conn.execute(
+    `BEGIN JRGY_PRO_TIPO_HAB_LISTAR(:cur); END;`,
+    { cur: { dir: oracledb.BIND_OUT, type: oracledb.CURSOR } }
+  );
+  const cursor = result.outBinds.cur;
+  const rows = (await cursor.getRows()) || [];
+  await cursor.close();
+  return rows.map(mapRoomType).filter(Boolean);
 }
 
 async function findOrCreateRoomType(conn, nombre) {
@@ -95,31 +72,7 @@ async function findOrCreateRoomType(conn, nombre) {
   } catch (err) {
     if (err.errorNum === 20121) throw new AppError('Nombre de tipo requerido', 400);
     if (err.errorNum === 1) throw new AppError('El tipo ya existe', 409);
-    console.warn('Fallo JRGY_PRO_TIPO_HAB_CREAR, se intenta fallback directo', err);
-
-    const existing = await conn.execute(SQL_FIND_ROOM_TYPE, { nombre });
-    const existingRows = existing.rows || [];
-    if (existingRows.length > 0) {
-      throw new AppError('El tipo ya existe', 409);
-    }
-
-    try {
-      const insertRes = await conn.execute(
-        `INSERT INTO JRGY_CAT_TIPO_HABITACION (TIPO_HABITACION) VALUES (:nombre) RETURNING COD_TIPO_HABITACION INTO :id`,
-        { nombre, id: { dir: oracledb.BIND_OUT, type: oracledb.NUMBER } },
-        { autoCommit: true }
-      );
-      newId = firstOutValue(insertRes.outBinds.id);
-    } catch (innerErr) {
-      if (innerErr.errorNum === 1) {
-        const dup = await conn.execute(SQL_FIND_ROOM_TYPE, { nombre });
-        const dupRows = dup.rows || [];
-        if (dupRows.length > 0) {
-          throw new AppError('El tipo ya existe', 409);
-        }
-      }
-      throw innerErr;
-    }
+    throw err;
   }
 
   const tipos = await listRoomTypes(conn);
@@ -294,38 +247,18 @@ router.post(
     if (!roomId || !newUserId) throw new AppError('ID de habitación y usuario requeridos', 400);
 
     const result = await withConnection(async (conn) => {
-      // validar usuario existe
-      const userRes = await conn.execute(
-        `SELECT COUNT(*) AS CNT FROM JRGY_USUARIO WHERE COD_USUARIO = :uid`,
-        { uid: newUserId }
-      );
-      if ((userRes.rows || [])[0]?.CNT === 0) throw new AppError('Usuario no existe', 404);
-
-      // obtener última reserva de la habitación
-      const resRes = await conn.execute(
-        `
-          SELECT COD_RESERVA
-          FROM JRGY_RESERVA
-          WHERE COD_HABITACION = :hab
-          ORDER BY FECHA_INICIO DESC, COD_RESERVA DESC
-          FETCH FIRST 1 ROWS ONLY
-        `,
-        { hab: roomId }
-      );
-      const reservaId = (resRes.rows || [])[0]?.COD_RESERVA;
-      if (!reservaId) throw new AppError('No hay reservas para esta habitación', 404);
-
-      // reasignar reserva y ocupante
-      await conn.execute(
-        `UPDATE JRGY_RESERVA SET COD_USUARIO = :uid WHERE COD_RESERVA = :res`,
-        { uid: newUserId, res: reservaId },
-        { autoCommit: true }
-      );
-      await conn.execute(
-        `UPDATE JRGY_HABITACION SET COD_USUARIO_OCUPANTE = :uid, COD_ESTADO_HABITACION = (SELECT COD_ESTADO_HABITACION FROM JRGY_CAT_ESTADO_HABITACION WHERE UPPER(ESTADO_HABITACION)='OCUPADA' FETCH FIRST 1 ROWS ONLY) WHERE COD_HABITACION = :hab`,
-        { uid: newUserId, hab: roomId },
-        { autoCommit: true }
-      );
+      try {
+        await conn.execute(
+          `BEGIN JRGY_PRO_HAB_TRANSFERIR(:habId, :newUserId); END;`,
+          { habId: roomId, newUserId },
+          { autoCommit: true }
+        );
+      } catch (err) {
+        if (err.errorNum === 20094) throw new AppError('Usuario no existe', 404);
+        if (err.errorNum === 20020) throw new AppError('No hay reservas para esta habitación', 404);
+        if (err.errorNum === 20103) throw new AppError('Habitación no encontrada', 404);
+        throw err;
+      }
 
       const resGet = await conn.execute(
         `BEGIN JRGY_PRO_HAB_OBTENER(:id, :cur); END;`,
@@ -353,43 +286,17 @@ router.post(
     if (!roomId) throw new AppError('ID de habitación requerido', 400);
 
     const result = await withConnection(async (conn) => {
-      // buscar última reserva
-      const resRes = await conn.execute(
-        `
-          SELECT COD_RESERVA
-          FROM JRGY_RESERVA
-          WHERE COD_HABITACION = :hab
-          ORDER BY FECHA_INICIO DESC, COD_RESERVA DESC
-          FETCH FIRST 1 ROWS ONLY
-        `,
-        { hab: roomId }
-      );
-      const reservaId = (resRes.rows || [])[0]?.COD_RESERVA;
-
-      if (reservaId) {
-        const estRes = await conn.execute(
-          `SELECT COD_ESTADO_RESERVA FROM JRGY_CAT_ESTADO_RESERVA WHERE REPLACE(UPPER(ESTADO_RESERVA), '_', ' ') = 'FINALIZADA' FETCH FIRST 1 ROWS ONLY`
-        );
-        const estadoFinalizada = (estRes.rows || [])[0]?.COD_ESTADO_RESERVA;
-        if (!estadoFinalizada) throw new AppError('Estado FINALIZADA no existe en catálogo', 500);
-
+      try {
         await conn.execute(
-          `UPDATE JRGY_RESERVA SET COD_ESTADO_RESERVA = :est, UPDATED_AT = SYSDATE WHERE COD_RESERVA = :res`,
-          { est: estadoFinalizada, res: reservaId },
+          `BEGIN JRGY_PRO_HAB_DESPEJAR(:habId); END;`,
+          { habId: roomId },
           { autoCommit: true }
         );
+      } catch (err) {
+        if (err.errorNum === 20103) throw new AppError('Habitación no encontrada', 404);
+        if (err.errorNum === 20102) throw new AppError('Estado de catálogo no configurado', 500);
+        throw err;
       }
-
-      // liberar habitación
-      const estHab = await conn.execute(
-        `SELECT COD_ESTADO_HABITACION FROM JRGY_CAT_ESTADO_HABITACION WHERE UPPER(ESTADO_HABITACION) = 'LIBRE' FETCH FIRST 1 ROWS ONLY`
-      );
-      const estadoLibre = (estHab.rows || [])[0]?.COD_ESTADO_HABITACION;
-      await conn.execute(
-        `UPDATE JRGY_HABITACION SET COD_ESTADO_HABITACION = :est, COD_USUARIO_OCUPANTE = NULL WHERE COD_HABITACION = :hab`,
-        { est: estadoLibre, hab: roomId },
-        { autoCommit: true }
-      );
 
       const resGet = await conn.execute(
         `BEGIN JRGY_PRO_HAB_OBTENER(:id, :cur); END;`,

@@ -24,6 +24,7 @@ function mapDepartment(row) {
 async function findEmpleadoId(conn, usuarioId) {
   if (!usuarioId) return null;
   const numericId = Number(usuarioId);
+  if (!Number.isFinite(numericId)) return null;
   try {
     const res = await conn.execute(
       `SELECT COD_EMPLEADO FROM JRGY_EMPLEADO WHERE COD_USUARIO = :uid`,
@@ -33,7 +34,7 @@ async function findEmpleadoId(conn, usuarioId) {
   } catch (err) {
     // Algunas instalaciones thin del driver fallan con ORA-01745; usamos SQL directo como respaldo.
     const fallback = await conn.execute(
-      `SELECT COD_EMPLEADO FROM JRGY_EMPLEADO WHERE COD_USUARIO = ${numericId}`
+      `SELECT COD_EMPLEADO FROM JRGY_EMPLEADO WHERE COD_USUARIO = ${Math.trunc(numericId)}`
     );
     return (fallback.rows || [])[0]?.COD_EMPLEADO || null;
   }

@@ -34,19 +34,17 @@ function mapService(row, horarioRows = []) {
   };
 }
 
-const SQL_ALLOWED_TYPES = `
-  SELECT DISTINCT NVL(TRIM(UPPER(h.CATEGORIA)), NVL(TRIM(UPPER(h.TIPO)), NULL)) AS TIPO
-  FROM JRGY_EMPLEADO_HABILIDAD h
-  JOIN JRGY_EMPLEADO e ON e.COD_EMPLEADO = h.COD_EMPLEADO
-  WHERE e.COD_USUARIO = :uid
-`;
-
 async function fetchAllowedTypes(conn, user) {
   if (!user) return null;
   if (hasRole(user, ['ADMIN'])) return null; // admin ve todo
   if (!hasRole(user, ['EMPLOYEE'])) return null; // clientes no tienen restricción
-  const res = await conn.execute(SQL_ALLOWED_TYPES, { uid: user.id });
-  const rows = res.rows || [];
+  const res = await conn.execute(
+    `BEGIN JRGY_PRO_EMP_TIPOS_PERMITIDOS(:uid, :cur); END;`,
+    { uid: user.id, cur: { dir: oracledb.BIND_OUT, type: oracledb.CURSOR } }
+  );
+  const cur = res.outBinds.cur;
+  const rows = (await cur.getRows()) || [];
+  await cur.close();
   const tipos = rows
     .map((r) => (r.TIPO !== undefined ? r.TIPO : r[0]))
     .filter(Boolean)
@@ -61,59 +59,29 @@ const isPackageType = (tipo = '') => {
 };
 
 async function syncPaqueteRow(conn, serviceId, isPaquete) {
-  if (!serviceId) return;
-  if (isPaquete) {
-    await conn.execute(
-      `
-        INSERT INTO JRGY_PAQUETE (COD_PAQUETE)
-        SELECT :id FROM dual
-        WHERE NOT EXISTS (SELECT 1 FROM JRGY_PAQUETE WHERE COD_PAQUETE = :id)
-      `,
-      { id: serviceId },
-      { autoCommit: true }
-    );
-  } else {
-    await conn.execute(`DELETE FROM JRGY_PAQUETE WHERE COD_PAQUETE = :id`, { id: serviceId }, { autoCommit: true });
-  }
-}
-
-// Normaliza el tipo recibido (id o nombre) a un id válido de JRGY_CAT_TIPO_SERVICIO.
-async function resolveTipoId(conn, raw) {
-  if (raw === undefined || raw === null || raw === '') return null;
-  const maybeNumber = Number(raw);
-  if (!Number.isNaN(maybeNumber)) return maybeNumber;
-
-  const name = String(raw || '').trim().toUpperCase();
-  if (!name) return null;
-  const res = await conn.execute(
-    `SELECT COD_TIPO_SERVICIO FROM JRGY_CAT_TIPO_SERVICIO WHERE UPPER(NOMBRE)=:n`,
-    { n: name }
-  );
-  const found = (res.rows || [])[0]?.COD_TIPO_SERVICIO;
-  if (found) return found;
-
-  // Si no existe la categoría, se crea automáticamente en catálogo para soportar categorías nuevas desde UI.
+  if (!serviceId || isPaquete) return;
   await conn.execute(
-    `INSERT INTO JRGY_CAT_TIPO_SERVICIO (NOMBRE) VALUES (:n)`,
-    { n: name },
+    `BEGIN JRGY_PRO_PAQ_SERV_REEMPLAZAR(:id, :itemsJson); END;`,
+    { id: serviceId, itemsJson: '[]' },
     { autoCommit: true }
   );
-  const createdRes = await conn.execute(
-    `SELECT COD_TIPO_SERVICIO FROM JRGY_CAT_TIPO_SERVICIO WHERE UPPER(NOMBRE)=:n`,
-    { n: name }
-  );
-  const createdId = (createdRes.rows || [])[0]?.COD_TIPO_SERVICIO;
-  if (!createdId) throw new AppError('Categoría de servicio no existe', 422);
-  return createdId;
 }
 
+// Normaliza el tipo recibido (id o nombre) a un id válido de JRGY_CAT_TIPO_SERVICIO mediante PA.
 async function resolveTipoInfo(conn, raw) {
-  const id = await resolveTipoId(conn, raw);
-  if (!id) return { id: null, nombre: raw || null };
-  const res = await conn.execute(`SELECT UPPER(NOMBRE) AS NOMBRE FROM JRGY_CAT_TIPO_SERVICIO WHERE COD_TIPO_SERVICIO=:id`, {
-    id
-  });
-  const nombre = (res.rows || [])[0]?.NOMBRE || null;
+  if (raw === undefined || raw === null || raw === '') return { id: null, nombre: null };
+  const result = await conn.execute(
+    `BEGIN JRGY_PRO_TIPO_SERVPROD_RESOLVER(:raw, :id, :nombre); END;`,
+    {
+      raw: String(raw).trim(),
+      id: { dir: oracledb.BIND_OUT, type: oracledb.NUMBER },
+      nombre: { dir: oracledb.BIND_OUT, type: oracledb.STRING, maxSize: 100 }
+    },
+    { autoCommit: true }
+  );
+  const id = firstOutValue(result.outBinds.id);
+  const nombre = firstOutValue(result.outBinds.nombre);
+  if (!id) throw new AppError('Categoría de servicio no existe', 422);
   return { id, nombre };
 }
 
@@ -193,7 +161,7 @@ async function replaceIncludedServices(conn, paqueteId, items = []) {
 router.get(
   '/services/categories',
   asyncHandler(async (_req, res) => {
-    const loadFromProcedure = async (conn) => {
+    const categories = await withConnection(async (conn) => {
       const result = await conn.execute(
         `BEGIN JRGY_PRO_CAT_SERVPROD_LISTAR(:cur); END;`,
         { cur: { dir: oracledb.BIND_OUT, type: oracledb.CURSOR } }
@@ -201,42 +169,7 @@ router.get(
       const cur = result.outBinds.cur;
       const rows = (await cur.getRows()) || [];
       await cur.close();
-      return (rows || []).map((r) => r.TIPO).filter(Boolean);
-    };
-
-    const loadFallback = async (conn) => {
-      const result = await conn.execute(
-        `
-          SELECT TIPO FROM (
-            SELECT DISTINCT NVL(TRIM(UPPER(TIPO)), 'SIN_TIPO') AS TIPO FROM JRGY_SERVICIO
-            UNION
-            SELECT DISTINCT NVL(TRIM(UPPER(TIPO_PRODUCTO)), 'SIN_TIPO') AS TIPO FROM JRGY_PRODUCTO
-          )
-          ORDER BY TIPO
-        `
-      );
-      const rows = result.rows || [];
-      // Depending on driver config rows can be arrays or objects
-      return rows.map((r) => r.TIPO ?? r[0]).filter(Boolean);
-    };
-
-    const categories = await withConnection(async (conn) => {
-      try {
-        return await loadFromProcedure(conn);
-      } catch (err) {
-        // Si el procedimiento no existe o falla, usamos el SQL directo como respaldo.
-        const code = err?.errorNum || err?.code;
-        const message = (err?.message || '').toUpperCase();
-        const missingProc =
-          code === 6550 ||
-          message.includes('PLS-00201') ||
-          message.includes('JRGY_PRO_CAT_SERVPROD_LISTAR') ||
-          message.includes('ORA-06550');
-        if (!missingProc) {
-          console.error('Fallo el proc de categorías, usando fallback SQL', err);
-        }
-        return await loadFallback(conn);
-      }
+      return rows.map((r) => r.TIPO).filter(Boolean);
     });
 
     res.json(categories);
